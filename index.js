@@ -18,7 +18,7 @@ import { initPackBase, packInventory, allowedIds } from './skill-pack-loader.js'
 import { buildSkillPack, SKILL_CATALOG, renderInventory, renderProfile } from './skill-pack.js';
 import { createProduction, PRODUCTION_STAGES, PRODUCTION_STAGE_ZH } from './production.js';
 import { planShotSegments } from './shot-segments.js';
-import { validateActorSpec, normalizeActorSpec, describeActorSpec } from './actor-spec.js';
+import { validateActorSpec, normalizeActorSpec, describeActorSpec, ACTOR_PRESET_IDS, HAIR_IDS, TOP_IDS, BOTTOM_IDS, DRESS_IDS, SHOES_IDS } from './actor-spec.js';
 import { buildActorStage } from './assets/director/engine.js';
 
 /** 制作阶段机与流程闸门（0.20.0）：deps 全是本模块的函数声明（已提升，运行时才调用）。 */
@@ -5351,6 +5351,130 @@ export function apply(ctx) {
             : '校验通过：预览舞台含 ' + viewCount + ' 个机位（正面/侧面/3/4）。像素三视图由打开的画布渲染（创作台 → AI 演员）。' + (Object.keys(n.face || {}).length ? '' : ' 提示：face 未设置五官参数。') + (Array.isArray(n.styles) && n.styles.length ? '' : ' 提示：尚无造型变体（styles）。'),
         };
       },
+      // ---- AI 建演员流水线（0.22）：draft（多模态产 spec）→ save（入库）→ list ----
+      /** Host 侧演员库（config.actors）：agent 存/取；客户端面板合并展示。上限 200。 */
+      actorStoreRead() {
+        const cfg = readIcConfig();
+        return Array.isArray(cfg.actors) ? cfg.actors.filter((a) => a && a.id) : [];
+      },
+      actorStoreWrite(list) {
+        const cfg = readIcConfig();
+        cfg.actors = (list || []).slice(0, 200);
+        writeIcConfig(cfg);
+      },
+      /** 解析模型输出 → spec 对象（剥 ```json 围栏、截取首尾大括号）；失败抛错 */
+      actorDraftParse(text) {
+        const raw = String(text || '').replace(/```(?:json)?/gi, '');
+        const a = raw.indexOf('{');
+        const b = raw.lastIndexOf('}');
+        if (a < 0 || b <= a) throw new Error('输出中没有 JSON 对象');
+        return JSON.parse(raw.slice(a, b + 1));
+      },
+      async actorDraft(args) {
+        const brief = String((args && args.brief) || '').trim();
+        if (brief.length < 2) return { ok: false, error: '缺一句话需求（brief 至少 2 个字符）' };
+        const ids = Array.isArray(args && args.assetIds) ? args.assetIds.map(String).filter(Boolean) : [];
+        if (ids.length > 4) return { ok: false, error: '参考图最多 4 张（assetIds ≤4）' };
+        // 参考图 → dataURL（诚实失败：宿主缺 attachments / 资产找不到都不静默）
+        const images = [];
+        const notes = [];
+        if (ids.length) {
+          let attachments = null;
+          try { attachments = (ctx.get && ctx.get('attachments')) || ctx.attachments || null; } catch { attachments = null; }
+          if (!attachments || typeof attachments.saveImage !== 'function') {
+            return { ok: false, error: '当前宿主不支持图片输入（attachments 缺失），无法携带参考图；请去掉 assetIds 或换支持视觉的宿主' };
+          }
+          const root = dataRoot();
+          const listed = await methods.assetsList({ projectId: args && args.projectId, limit: 200 });
+          const byId = new Map(((listed && listed.items) || []).map((a) => [a.id, a]));
+          for (const id of ids) {
+            const rec = byId.get(id);
+            if (!rec || !rec.rel) { notes.push('参考图 ' + id + ' 未找到，已跳过'); continue; }
+            if (rec.mime && !/^image\//.test(String(rec.mime))) { notes.push('参考图 ' + id + ' 不是图片，已跳过'); continue; }
+            try {
+              const rel = physicalRel(rec.rel) || rec.rel;
+              const abs = safeJoin(root, rel).abs;
+              const buf = readFileSync(abs);
+              if (buf.length > 8 * 1024 * 1024) { notes.push('参考图 ' + id + ' 超过 8MB，已跳过'); continue; }
+              images.push({ dataUrl: 'data:' + (rec.mime || 'image/jpeg') + ';base64,' + buf.toString('base64'), name: (rec.name || 'ref') + '.jpg' });
+            } catch (e) { notes.push('参考图 ' + id + ' 读取失败（' + String((e && e.message) || e) + '）'); }
+          }
+        }
+        const catalog = 'body.preset ∈ [' + ACTOR_PRESET_IDS.join(', ') + ']；hair.style ∈ [' + HAIR_IDS.join(', ') + ']；'
+          + 'outfit.top ∈ [' + TOP_IDS.join(', ') + ']；outfit.bottom ∈ [' + BOTTOM_IDS.join(', ') + ']；'
+          + 'outfit.dress ∈ [' + DRESS_IDS.join(', ') + ']；outfit.shoes ∈ [' + SHOES_IDS.join(', ') + ']。';
+        const system = '你是影视短剧的 AI 角色造型师。根据用户需求与参考图（如有）输出一个演员外观 JSON spec——只能输出 JSON，不要任何多余文字。'
+          + '字段：body:{preset(必填), shape?（bust/belly/muscle/shoulder/hip/waist/chestFlat/head 数值）}, skin:{tone:"#RRGGBB", seed:正整数}, '
+          + 'face?（faceWidth/cheekbone/noseBridge/eyeSpacing/browBone/jawLine，-1..1），hair:{style, color:"#RRGGBB"}, '
+          + 'outfit:{top, bottom, dress?, shoes, colorway:{top,bottom,shoes}}。' + catalog
+          + ' 参考图存在时严格匹配其肤色/发色/体型/服装风格；无法确定时选贴近需求的最常见值。';
+        const user = brief + (images.length ? '\n（附 ' + images.length + ' 张参考图，按图匹配外观）' : '');
+        let text = '';
+        try {
+          const r = await complete({ system, user, images, temperature: 0.4 });
+          text = (r && r.text) || '';
+        } catch (e) {
+          return { ok: false, error: '造型师生成失败：' + String((e && e.message) || e) };
+        }
+        if (!text) return { ok: false, error: '模型返回为空' };
+        let obj;
+        try { obj = methods.actorDraftParse(text); } catch (e) {
+          return { ok: false, error: '模型未返回合法 JSON（' + String((e && e.message) || e) + '），请重试或改述需求', raw: text.slice(0, 400) };
+        }
+        // 编造 id 侦测（normalize 回退前的记录——note 里如实告知模型哪些被修正）
+        if (obj && obj.body && obj.body.preset && !ACTOR_PRESET_IDS.includes(obj.body.preset)) notes.push('体型 preset "' + obj.body.preset + '" 不在目录，已回退默认');
+        if (obj && obj.hair && obj.hair.style && !HAIR_IDS.includes(obj.hair.style)) notes.push('发型 "' + obj.hair.style + '" 不在目录，已回退默认');
+        const o = obj && obj.outfit ? obj.outfit : null;
+        if (o && o.top && !TOP_IDS.includes(o.top)) notes.push('上装 "' + o.top + '" 不在目录，已回退默认');
+        if (o && o.bottom && !BOTTOM_IDS.includes(o.bottom)) notes.push('下装 "' + o.bottom + '" 不在目录，已回退默认');
+        if (o && o.shoes && !SHOES_IDS.includes(o.shoes)) notes.push('鞋 "' + o.shoes + '" 不在目录，已回退默认');
+        if (o && o.dress && !DRESS_IDS.includes(o.dress)) notes.push('连衣裙 "' + o.dress + '" 不在目录，已回退默认');
+        const spec = normalizeActorSpec(obj);
+        return {
+          ok: true,
+          spec,
+          summary: describeActorSpec(spec),
+          note: (notes.length ? '修正：' + notes.join('；') + '。' : '')
+            + '下一步：canvas_actor_render 预检 → 满意后 canvas_actor_save 存入 AI 演员库。',
+        };
+      },
+      async actorSave(args) {
+        const s = args && args.subject && typeof args.subject === 'object' ? args.subject : null;
+        if (!s) return { ok: false, error: '缺 subject' };
+        const name = String(s.name || '').trim();
+        if (!name) return { ok: false, error: '演员必须有名字（subject.name）' };
+        const specRaw = s.actor && typeof s.actor === 'object' ? s.actor.spec : null;
+        const v = validateActorSpec(specRaw);
+        if (!v.ok) return { ok: false, error: 'actor.spec 校验失败：' + v.errors.join('；') };
+        const spec = normalizeActorSpec(specRaw);
+        const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+        const styles = (s.actor && Array.isArray(s.actor.styles) ? s.actor.styles : [])
+          .filter(isObj).slice(0, 12)
+          .map((st, i) => ({ id: String(st.id || ('style_' + (i + 1))), name: String(st.name || st.id || ('造型' + (i + 1))).slice(0, 60), specOverride: normalizeActorSpec(isObj(st.specOverride) ? st.specOverride : {}) }));
+        const store = methods.actorStoreRead();
+        const id = String(s.id || '') || ('act_' + Date.now().toString(36));
+        const rec = {
+          id, name: name.slice(0, 60), desc: String(s.desc || '').slice(0, 2000),
+          gender: String(s.gender || '').slice(0, 20), age: String(s.age || '').slice(0, 20),
+          culture: String(s.culture || '').slice(0, 30),
+          tags: Array.isArray(s.tags) ? s.tags.map((t) => String(t)).filter(Boolean).slice(0, 12) : [],
+          assetIds: Array.isArray(s.assetIds) ? s.assetIds.map(String).filter(Boolean).slice(0, 16) : [],
+          actor: { spec, styles },
+          createdAt: (store.find((a) => a.id === id) || {}).createdAt || Date.now(),
+          updatedAt: Date.now(),
+        };
+        const next = store.filter((a) => a.id !== id);
+        next.unshift(rec);
+        methods.actorStoreWrite(next);
+        return { ok: true, subjectId: id, summary: describeActorSpec(spec), styles: styles.length };
+      },
+      async actorList() {
+        const items = methods.actorStoreRead().slice(0, 100).map((a) => ({
+          id: a.id, name: a.name, summary: a.actor && a.actor.spec ? describeActorSpec(a.actor.spec) : '',
+          styles: a.actor && Array.isArray(a.actor.styles) ? a.actor.styles.length : 0, updatedAt: a.updatedAt || 0,
+        }));
+        return { ok: true, items };
+      },
       async productionStatus(args) {
         const pid = String((args && args.projectId) || '');
         if (!pid) return { ok: false, error: '缺少 projectId' };
@@ -6530,6 +6654,58 @@ export function apply(ctx) {
             const r = await methods.actorRender(args);
             if (!r.ok) return { ok: false, text: '❌ ' + (r.error || '校验失败') };
             return { ok: true, spec: r.spec, text: '✅ ' + r.summary + '\n' + (r.note || '') };
+          },
+        });
+        reg({
+          name: 'canvas_actor_draft',
+          description: 'AI 建演员第一步：多模态造型师把「一句话需求 + 参考图（assetIds ≤4，本项目的图片资产）」变成演员外观 spec（体型/肤色/五官/发型/服装/配色）。返回归一化 spec 与中文摘要；编造的部件 id 会被目录回退并在 note 里如实告知。产出后用 canvas_actor_render 预检、canvas_actor_save 入库。',
+          parameters: {
+            type: 'object',
+            properties: {
+              projectId: { type: 'string', description: '项目 id（参考图从这里解析）' },
+              brief: { type: 'string', description: '一句话需求，如「30 岁女法医，冷白皮，黑长直，干练西装」' },
+              assetIds: { type: 'array', items: { type: 'string' }, description: '可选：参考图 assetId ≤4（来自 canvas_list_assets 或 canvas_import_asset）' },
+            },
+            required: ['brief'],
+            additionalProperties: false,
+          },
+          output: textOutput,
+          timeoutMs: 120000,
+          async execute(args) {
+            const r = await methods.actorDraft(args);
+            if (!r.ok) return { ok: false, text: '❌ ' + (r.error || '生成失败') };
+            return { ok: true, spec: r.spec, text: '✅ ' + r.summary + '\n' + (r.note || '') };
+          },
+        });
+        reg({
+          name: 'canvas_actor_save',
+          description: '把演员存入 AI 演员库（跨项目）：subject = {name 必填, desc?, gender?, age?, culture?, tags?, assetIds?, actor:{spec 必填, styles?[]}}。spec 会再校验；styles ≤12。存后画布「AI演员 → 我的演员」可见。',
+          parameters: {
+            type: 'object',
+            properties: {
+              subject: { type: 'object', description: '演员档案（name + actor.spec 必填）' },
+            },
+            required: ['subject'],
+            additionalProperties: false,
+          },
+          output: textOutput,
+          timeoutMs: 15000,
+          async execute(args) {
+            const r = await methods.actorSave(args);
+            if (!r.ok) return { ok: false, text: '❌ ' + (r.error || '保存失败') };
+            return { ok: true, subjectId: r.subjectId, text: '✅ 已存入 AI 演员库：' + r.subjectId + '（' + r.summary + '；造型 ' + r.styles + ' 套）' };
+          },
+        });
+        reg({
+          name: 'canvas_actor_list',
+          description: '列出 AI 演员库（跨项目，宿主存储）：返回 id/名字/中文外观摘要/造型数。选角或继续编辑前先调它拿 id。',
+          parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+          output: textOutput,
+          timeoutMs: 15000,
+          async execute() {
+            const r = await methods.actorList();
+            if (!r.ok || !r.items.length) return { ok: true, text: 'AI 演员库为空——用 canvas_actor_draft + canvas_actor_save 建第一个演员。' };
+            return { ok: true, items: r.items, text: r.items.map((a) => '· ' + a.id + ' 「' + a.name + '」' + a.summary + '（造型 ' + a.styles + '）').join('\n') };
           },
         });
         reg({

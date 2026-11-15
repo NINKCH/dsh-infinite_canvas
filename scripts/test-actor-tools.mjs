@@ -64,6 +64,47 @@ if (render) {
   ok(hint && hint.ok === true && /face/.test(hint.text || ''), '未设 face 应有提示');
 }
 
+// ---- canvas_actor_draft / canvas_actor_save / canvas_actor_list ----
+{
+  const draft = byName.get('canvas_actor_draft');
+  const save = byName.get('canvas_actor_save');
+  const list = byName.get('canvas_actor_list');
+  ok(!!draft && !!save && !!list, '缺 draft/save/list 工具（现有 canvas_actor*：' + [...byName.keys()].filter((k) => k.startsWith('canvas_actor')).join(',') + '）');
+  if (draft) {
+    ok(draft.parameters && draft.parameters.required && draft.parameters.required.includes('brief'), 'draft schema：brief 应必填');
+    ok(draft.timeoutMs >= 60000, 'draft timeoutMs 应 ≥60s（多模态生成耗时）');
+    // assetIds >4 拒绝
+    const tooMany = await draft.execute({ brief: '测试需求', assetIds: ['a', 'b', 'c', 'd', 'e'] }, {});
+    ok(tooMany && tooMany.ok === false && /最多 4 张/.test(tooMany.text || ''), 'assetIds>4 应拒绝（实际：' + JSON.stringify(tooMany && tooMany.text) + '）');
+    // 带参考图但宿主无 attachments → 如实报「不支持图片」（不静默丢图）
+    const noAtt = await draft.execute({ brief: '测试需求', assetIds: ['a1'] }, {});
+    ok(noAtt && noAtt.ok === false && /不支持图片输入/.test(noAtt.text || ''), '无 attachments + assetIds 应如实报不支持图片（实际：' + JSON.stringify(noAtt && noAtt.text) + '）');
+    // 无参考图、无 llm 服务 → 如实报 llm 错误（不静默）
+    const noLlm = await draft.execute({ brief: '测试需求' }, {});
+    ok(noLlm && noLlm.ok === false && /生成失败|llm/.test(noLlm.text || ''), '无 llm 服务应如实报错（实际：' + JSON.stringify(noLlm && noLlm.text) + '）');
+    // 空 brief 拒绝
+    const noBrief = await draft.execute({ brief: ' ' }, {});
+    ok(noBrief && noBrief.ok === false, '空 brief 应拒绝');
+  }
+  if (save && list) {
+    // save：合法入库 → list 读回
+    const good = await save.execute({
+      subject: {
+        name: '测试演员甲', gender: 'female', age: 'youth',
+        actor: { spec: { body: { preset: 'female_slim' }, skin: { tone: '#e3c39a', seed: 2 }, hair: { style: 'bob', color: '#c9ccd2' }, outfit: { top: 'jacket', bottom: 'pants', shoes: 'boots', colorway: { top: '#1d1f24', bottom: '#26282e', shoes: '#141519' } } }, styles: [{ id: 'urban', name: '都市', specOverride: { outfit: { top: 'blouse', colorway: { top: '#5a5e66' } } } }] },
+      },
+    }, {});
+    ok(good && good.ok === true && typeof good.subjectId === 'string' && good.subjectId, 'save 应入库并返回 subjectId（实际：' + JSON.stringify(good && good.text) + '）');
+    const bad = await save.execute({ subject: { actor: { spec: { body: 'x' } } } }, {});
+    ok(bad && bad.ok === false && /name|校验失败/.test(bad.text || ''), '缺 name 或坏 spec 应拒绝（实际：' + JSON.stringify(bad && bad.text) + '）');
+    const bad2 = await save.execute({ subject: { name: '乙' } }, {});
+    ok(bad2 && bad2.ok === false && /spec/.test(bad2.text || ''), '缺 actor.spec 应拒绝');
+    const lst = await list.execute({}, {});
+    ok(lst && lst.ok === true && Array.isArray(lst.items) && lst.items.some((a) => a.id === (good && good.subjectId)), 'list 应能读回刚存的演员');
+    ok(lst && lst.items.every((a) => typeof a.summary === 'string' && a.summary.length > 0), 'list 条目应含中文摘要');
+  }
+}
+
 if (errs.length) {
   console.error('✘ actor-tools 测试未通过（' + errs.length + ' 项）');
   for (const e of errs) console.error('  - ' + e);
