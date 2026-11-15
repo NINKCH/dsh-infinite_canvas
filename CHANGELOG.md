@@ -7,6 +7,18 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: engine-side appearance layer — per-slot materials and
+  deterministic procedural textures.** The skinned human mesh is partitioned
+  by dominant bone into five material slots (skin / hair / top / bottom /
+  shoes, with mixamorig name tolerance); triangles are assigned whole to
+  their majority slot with a conserved multiset, so nothing splits or
+  disappears. `makeProceduralTexture` generates deterministic noise/weave/
+  strand pixel buffers from (kind, seed) — no canvas, no external deps —
+  and drives a subtle seed-based tint on top of the actor's chosen colors.
+  Characters with an `actor` spec now render multi-drawn per slot (own
+  color + roughness each) instead of the single clay wash; illegal colors
+  fall back with warnings and actors without a spec render exactly as
+  before (white-box regression untouched).
 - **AI actors: a parametric actor spec as the data backbone of the character
   library.** A new root module `actor-spec.js` defines the actor schema —
   body (aligned with the engine's 12 preset body types and shape params),
