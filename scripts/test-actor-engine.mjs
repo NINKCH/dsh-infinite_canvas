@@ -113,6 +113,57 @@ const ok = (c, m) => { if (!c) errs.push(m); };
   ok(ob2 && !ob2.actorSlots, '不带 actor 的角色不应有 actorSlots（白模回归零影响）');
 }
 
+// ---- 6) 五官形变参数：faceWidth 头宽变化 / 零参数零回归 / 未知键忽略 ----
+{
+  // 头区顶点 = 主导骨骼名匹配 head/eye 的顶点
+  const bones = asset.bones, J = asset.joints, W = asset.weights, nv = asset.positions.length / 3;
+  const headVerts = [];
+  for (let v = 0; v < nv; v++) {
+    let bi = -1, bw = 0;
+    for (let k = 0; k < 4; k++) { if (W[v * 4 + k] > bw) { bw = W[v * 4 + k]; bi = J[v * 4 + k]; } }
+    if (bi >= 0 && /head|eye/i.test(String(bones[bi].name || ''))) headVerts.push(v);
+  }
+  ok(headVerts.length > 100, '头区顶点应足够多（实际 ' + headVerts.length + '）');
+  const headBoxW = (pos) => {
+    let mn = Infinity, mx = -Infinity;
+    for (const v of headVerts) { const x = pos[v * 3]; if (x < mn) mn = x; if (x > mx) mx = x; }
+    return mx - mn;
+  };
+  const base = E.skinModel(asset, 'idle', 0, null, null, {});
+  const zeroFace = E.skinModel(asset, 'idle', 0, null, null, { face: {} });
+  const zeroFace2 = E.skinModel(asset, 'idle', 0, null, null, { face: { faceWidth: 0, noseBridge: 0 } });
+  const unknownFace = E.skinModel(asset, 'idle', 0, null, null, { face: { unknownKey: 1 } });
+  const wide = E.skinModel(asset, 'idle', 0, null, null, { face: { faceWidth: 1 } });
+  const narrow = E.skinModel(asset, 'idle', 0, null, null, { face: { faceWidth: -1 } });
+  ok(base.pos.length === wide.pos.length, '形变不改变顶点数');
+  let identical = true;
+  for (let i = 0; i < base.pos.length; i++) if (base.pos[i] !== zeroFace.pos[i]) { identical = false; break; }
+  ok(identical, 'face={} 与不传 face 必须逐字节一致（零回归）');
+  identical = true;
+  for (let i = 0; i < base.pos.length; i++) if (base.pos[i] !== zeroFace2.pos[i]) { identical = false; break; }
+  ok(identical, 'face 全 0 与不传 face 必须逐字节一致');
+  identical = true;
+  for (let i = 0; i < base.pos.length; i++) if (base.pos[i] !== unknownFace.pos[i]) { identical = false; break; }
+  ok(identical, '未知五官键必须被忽略');
+  const w0 = headBoxW(base.pos), wP = headBoxW(wide.pos), wN = headBoxW(narrow.pos);
+  ok(Math.abs(wP - w0) / w0 >= 0.05, 'faceWidth=+1 头宽应变化 ≥5%（实际 ' + (((wP - w0) / w0) * 100).toFixed(1) + '%）');
+  ok(Math.abs(wN - w0) / w0 >= 0.05, 'faceWidth=-1 头宽应变化 ≥5%（实际 ' + (((wN - w0) / w0) * 100).toFixed(1) + '%）');
+  ok(wP > w0 && wN < w0, '+1 变宽、-1 变窄方向正确');
+  // 鼻梁 Z 方向
+  const nose = E.skinModel(asset, 'idle', 0, null, null, { face: { noseBridge: 1 } });
+  let zShift = 0;
+  for (const v of headVerts) zShift += nose.pos[v * 3 + 2] - base.pos[v * 3 + 2];
+  ok(zShift > 0, 'noseBridge=+1 头区应整体前移（ΣΔz=' + zShift.toFixed(4) + '）');
+  // buildStageFromSpec 接线：c.actor.face → ob.actorFace（数值 clamp、未知键丢弃）
+  const stage = E.buildStageFromSpec({ characters: [{ id: 'c1', pos: { x: 0, z: 0 },
+    actor: { face: { faceWidth: 9, unknownKey: 2 } } }] });
+  const ob = stage.objects.find((o) => o.id === 'c1');
+  ok(ob && ob.actorFace && ob.actorFace.faceWidth === 1 && !('unknownKey' in ob.actorFace), 'actor.face 应被 clamp+过滤后进 ob.actorFace');
+  const stage2 = E.buildStageFromSpec({ characters: [{ id: 'c2', pos: { x: 1, z: 1 } }] });
+  const ob2 = stage2.objects.find((o) => o.id === 'c2');
+  ok(ob2 && !ob2.actorFace, '不带 actor 的角色不应有 actorFace');
+}
+
 if (errs.length) {
   console.error('✘ actor-engine 测试未通过（' + errs.length + ' 项）');
   for (const e of errs) console.error('  - ' + e);

@@ -1958,6 +1958,44 @@ function applyBodyShape(asset, pos, shape) {
     // 改由 skinModel 在蒙皮前对 Head/Neck 骨骼矩阵缩放（applyHeadBoneScale）。
     if (nx !== x || ny !== y || nz !== z) { pos[v * 3] = nx; pos[v * 3 + 1] = ny; pos[v * 3 + 2] = nz; }
   }
+  // AI 演员五官形变（0.22）：头区（主导骨骼 head/eye）六参数粗调；全 0/缺省整体跳过（零回归）。
+  // 头区包围盒在姿态后空间现算，随动画自适应；带宽用高斯 band，幅度按身高压 Hm 缩放。
+  const faceP = shape.face;
+  if (faceP && typeof faceP === 'object') {
+    const cf = (v) => (Number.isFinite(+v) ? Math.max(-1, Math.min(1, +v)) : 0);
+    const fw = cf(faceP.faceWidth), cb = cf(faceP.cheekbone), nbr = cf(faceP.noseBridge), es = cf(faceP.eyeSpacing), bb = cf(faceP.browBone), jl = cf(faceP.jawLine);
+    if (fw || cb || nbr || es || bb || jl) {
+      const headIdx = [];
+      let mnY = Infinity, mxY = -Infinity, sumX = 0, sumZ = 0;
+      for (let v = 0; v < nv; v++) {
+        let bi2 = -1, bw2 = 0;
+        for (let k2 = 0; k2 < 4; k2++) { const w2 = W[v * 4 + k2]; if (w2 > bw2) { bw2 = w2; bi2 = J[v * 4 + k2]; } }
+        if (bi2 < 0 || bi2 >= bones.length) continue;
+        const nm2 = (bones[bi2].name || '').replace(/^mixamorig[:_]?/i, '').toLowerCase();
+        if (!/head|eye/.test(nm2)) continue;
+        headIdx.push(v);
+        const y2 = pos[v * 3 + 1];
+        if (y2 < mnY) mnY = y2; if (y2 > mxY) mxY = y2;
+        sumX += pos[v * 3]; sumZ += pos[v * 3 + 2];
+      }
+      if (headIdx.length > 8 && mxY > mnY) {
+        const cX = sumX / headIdx.length, cZ = sumZ / headIdx.length, span = mxY - mnY;
+        const band = (t, c0, w0) => Math.exp(-Math.pow((t - c0) / w0, 2));
+        for (const v of headIdx) {
+          const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+          const t = (y - mnY) / span;
+          let nx2 = x, nz2 = z;
+          if (fw) nx2 = cX + (x - cX) * (1 + fw * 0.12);
+          if (jl) { nx2 = cX + (nx2 - cX) * (1 + jl * 0.10 * band(t, 0.2, 0.16)); }
+          if (cb) { const g = 1 + cb * 0.08 * band(t, 0.6, 0.12); nx2 = cX + (nx2 - cX) * g; nz2 = cZ + (z - cZ) * g; }
+          if (es) { nx2 += Math.sign(x - cX || 1) * es * 0.008 * Hm * band(t, 0.68, 0.07); }
+          if (nbr && z > cZ) { nz2 += nbr * 0.01 * Hm * band(t, 0.55, 0.1); }
+          if (bb && z > cZ) { nz2 += bb * 0.006 * Hm * band(t, 0.7, 0.08); }
+          pos[v * 3] = nx2; pos[v * 3 + 2] = nz2;
+        }
+      }
+    }
+  }
 }
 
 // ============================================================
@@ -3409,6 +3447,15 @@ export function buildStageFromSpec(spec) {
     if (c.actor && typeof c.actor === 'object') {
       const actorAsset = gltfAssetOf(ob.assetId);
       const app = actorAsset ? applyActorAppearance(actorAsset, c.actor) : null;
+      const fRaw = c.actor.face;
+      if (fRaw && typeof fRaw === 'object') {
+        const ofc = {};
+        for (const fk of ['faceWidth', 'cheekbone', 'noseBridge', 'eyeSpacing', 'browBone', 'jawLine']) {
+          const fv = Number(fRaw[fk]);
+          if (Number.isFinite(fv) && fv !== 0) ofc[fk] = Math.max(-1, Math.min(1, fv));
+        }
+        if (Object.keys(ofc).length) ob.actorFace = ofc;
+      }
       if (app && app.slots && app.slots.length) {
         ob.actorSlots = app.slots;
         if (app.warnings && app.warnings.length) ob.actorWarnings = app.warnings;
@@ -4457,6 +4504,7 @@ function directorCharacterBoneMats(ob) {
   asset._anim = clip;
   const shape = Object.assign({},
     ob.typeId ? bodyShapeOf(ob.typeId) : {},
+    ob.actorFace ? { face: ob.actorFace } : {},
     ob.bonePose ? { bonePose: ob.bonePose } : {},
     ob.poseId ? { poseId: ob.poseId } : {},
     ob.poseBlend ? { poseBlend: ob.poseBlend } : {},
@@ -5462,7 +5510,7 @@ export function directorObjectFaces(ob) {
   if (ob.kind === 'model') {
     const asset = gltfAssetOf(ob.assetId);
     if (asset && asset.positions) {
-      const shape = Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {},
+      const shape = Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.actorFace ? { face: ob.actorFace } : {},
         ob.bonePose ? { bonePose: ob.bonePose } : {}, ob.poseId ? { poseId: ob.poseId } : {},
         ob.poseBlend ? { poseBlend: ob.poseBlend } : {}, ob.skinning ? { skinning: ob.skinning } : {},
         ob.ik ? { ik: ob.ik } : {}, ob.constraints ? { constraints: ob.constraints } : {}, ob.clips ? { clips: ob.clips } : {});
@@ -6449,10 +6497,10 @@ export function createDirectorGlRenderer(canvas) {
         const asset = gltfAssetOf(ob.assetId);
         if (!asset) continue;
         const poseKey = directorPoseCacheKey(ob);
-        const kk = ob.id + ":" + (ob.clip || "") + ":" + (Number(ob.animTime) || 0).toFixed(3) + ":" + (ob.typeId || "") + ":" + (ob.skinning || "lbs") + ":" + (ob.ik ? JSON.stringify(ob.ik) : "") + ":" + (ob.constraints ? JSON.stringify(ob.constraints) : "") + ":" + poseKey + ":shadowV2";
+        const kk = ob.id + ":" + (ob.clip || "") + ":" + (Number(ob.animTime) || 0).toFixed(3) + ":" + (ob.typeId || "") + ":" + (ob.skinning || "lbs") + ":" + (ob.actorFace ? "F" + JSON.stringify(ob.actorFace) : "") + ":" + (ob.ik ? JSON.stringify(ob.ik) : "") + ":" + (ob.constraints ? JSON.stringify(ob.constraints) : "") + ":" + poseKey + ":shadowV2";
         let sk = skCache.get(kk);
         if (!sk) {
-          sk = skinModel(asset, ob.clip || (asset.animations[0] && asset.animations[0].name), Number(ob.animTime) || 0, null, null, Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.bonePose ? { bonePose: ob.bonePose } : {}, ob.poseId ? { poseId: ob.poseId } : {}, ob.poseBlend ? { poseBlend: ob.poseBlend } : {}, ob.skinning ? { skinning: ob.skinning } : {}, ob.ik ? { ik: ob.ik } : {}, ob.constraints ? { constraints: ob.constraints } : {}, ob.clips ? { clips: ob.clips } : {}));
+          sk = skinModel(asset, ob.clip || (asset.animations[0] && asset.animations[0].name), Number(ob.animTime) || 0, null, null, Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.actorFace ? { face: ob.actorFace } : {}, ob.bonePose ? { bonePose: ob.bonePose } : {}, ob.poseId ? { poseId: ob.poseId } : {}, ob.poseBlend ? { poseBlend: ob.poseBlend } : {}, ob.skinning ? { skinning: ob.skinning } : {}, ob.ik ? { ik: ob.ik } : {}, ob.constraints ? { constraints: ob.constraints } : {}, ob.clips ? { clips: ob.clips } : {}));
           if (skCache.size > 40) skCache.clear();
           skCache.set(kk, sk);
         }
@@ -6923,10 +6971,10 @@ export function createDirectorGlRenderer(canvas) {
           if (asset) {
             // 缓存键必须包含「体型 + 骨骼姿态」：姿态一改就得重新蒙皮，否则永远命中旧网格
             const poseKey = directorPoseCacheKey(ob);
-            const k = ob.id + ':' + (ob.clip || '') + ':' + (Number(ob.animTime) || 0).toFixed(3) + ':' + (ob.typeId || '') + ':' + (ob.skinning || 'lbs') + ':' + (ob.ik ? JSON.stringify(ob.ik) : '') + ':' + (ob.constraints ? JSON.stringify(ob.constraints) : '') + ':' + poseKey;
+            const k = ob.id + ':' + (ob.clip || '') + ':' + (Number(ob.animTime) || 0).toFixed(3) + ':' + (ob.typeId || '') + ':' + (ob.skinning || 'lbs') + ':' + (ob.actorFace ? 'F' + JSON.stringify(ob.actorFace) : '') + ':' + (ob.ik ? JSON.stringify(ob.ik) : '') + ':' + (ob.constraints ? JSON.stringify(ob.constraints) : '') + ':' + poseKey;
             let sk = skCache.get(k);
             if (!sk) {
-              sk = skinModel(asset, ob.clip || (asset.animations[0] && asset.animations[0].name), Number(ob.animTime) || 0, null, null, Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.bonePose ? { bonePose: ob.bonePose } : {}, ob.poseId ? { poseId: ob.poseId } : {}, ob.poseBlend ? { poseBlend: ob.poseBlend } : {}, ob.skinning ? { skinning: ob.skinning } : {}, ob.ik ? { ik: ob.ik } : {}, ob.constraints ? { constraints: ob.constraints } : {}, ob.clips ? { clips: ob.clips } : {}));
+              sk = skinModel(asset, ob.clip || (asset.animations[0] && asset.animations[0].name), Number(ob.animTime) || 0, null, null, Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.actorFace ? { face: ob.actorFace } : {}, ob.bonePose ? { bonePose: ob.bonePose } : {}, ob.poseId ? { poseId: ob.poseId } : {}, ob.poseBlend ? { poseBlend: ob.poseBlend } : {}, ob.skinning ? { skinning: ob.skinning } : {}, ob.ik ? { ik: ob.ik } : {}, ob.constraints ? { constraints: ob.constraints } : {}, ob.clips ? { clips: ob.clips } : {}));
               if (skCache.size > 24) skCache.clear();
               skCache.set(k, sk);
             }
