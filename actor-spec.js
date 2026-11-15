@@ -72,12 +72,12 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const clamp = (v, lo, hi) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : lo);
 const hexOr = (v, fallback) => (typeof v === 'string' && HEX_RE.test(v.trim()) ? v.trim().toLowerCase() : fallback);
 
-/** 结构级校验（归一化之前的守门：类型错了直接拒，数值问题交给 normalize） */
+/** 结构级校验（归一化之前的守门：类型错了直接拒，数值问题交给 normalize；段落允许缺省——草稿可部分填写） */
 export function validateActorSpec(spec) {
   const errors = [];
   if (!isObj(spec)) { errors.push('spec 必须是对象'); return { ok: false, errors }; }
   for (const k of ['body', 'hair', 'outfit']) {
-    if (!isObj(spec[k])) errors.push('spec.' + k + ' 必须是对象');
+    if (spec[k] !== undefined && !isObj(spec[k])) errors.push('spec.' + k + ' 必须是对象');
   }
   for (const k of ['skin', 'face']) {
     if (spec[k] !== undefined && !isObj(spec[k])) errors.push('spec.' + k + ' 必须是对象');

@@ -18,6 +18,8 @@ import { initPackBase, packInventory, allowedIds } from './skill-pack-loader.js'
 import { buildSkillPack, SKILL_CATALOG, renderInventory, renderProfile } from './skill-pack.js';
 import { createProduction, PRODUCTION_STAGES, PRODUCTION_STAGE_ZH } from './production.js';
 import { planShotSegments } from './shot-segments.js';
+import { validateActorSpec, normalizeActorSpec, describeActorSpec } from './actor-spec.js';
+import { buildActorStage } from './assets/director/engine.js';
 
 /** 制作阶段机与流程闸门（0.20.0）：deps 全是本模块的函数声明（已提升，运行时才调用）。 */
 const PROD = createProduction({
@@ -5326,6 +5328,29 @@ export function apply(ctx) {
         writeIcConfig(cfg);
         return { ok: true, price: cfg.production.videoUnitPricePerSecond, currency: 'CNY' };
       },
+      /** AI 演员渲染预检（0.22）：spec 校验/归一化 + 预览舞台三机位摘要。
+       *  像素渲染在浏览器侧（client actorRenderThumbs）；Host 无 WebGL，只做结构与校验。 */
+      async actorRender(args) {
+        const spec = args && args.spec;
+        const v = validateActorSpec(spec);
+        if (!v.ok) return { ok: false, error: 'spec 校验失败：' + v.errors.join('；') };
+        const n = normalizeActorSpec(spec);
+        let viewCount = 0;
+        let stageError = '';
+        try {
+          const stage = buildActorStage(n, {});
+          viewCount = Array.isArray(stage.cameras) ? stage.cameras.length : 0;
+        } catch (e) { stageError = String((e && e.message) || e); }
+        return {
+          ok: true,
+          spec: n,
+          summary: describeActorSpec(n),
+          views: viewCount,
+          note: stageError
+            ? '预览舞台构建失败：' + stageError
+            : '校验通过：预览舞台含 ' + viewCount + ' 个机位（正面/侧面/3/4）。像素三视图由打开的画布渲染（创作台 → AI 演员）。' + (Object.keys(n.face || {}).length ? '' : ' 提示：face 未设置五官参数。') + (Array.isArray(n.styles) && n.styles.length ? '' : ' 提示：尚无造型变体（styles）。'),
+        };
+      },
       async productionStatus(args) {
         const pid = String((args && args.projectId) || '');
         if (!pid) return { ok: false, error: '缺少 projectId' };
@@ -6486,6 +6511,25 @@ export function apply(ctx) {
             const r = await methods.productionAdvance(args);
             if (!r.ok) return { ok: false, text: '❌ ' + (r.error || '推进失败') };
             return { ok: true, projectId: args.projectId, stage: r.to, text: '✅ 阶段 ' + r.from + ' → ' + r.to + '（已记入审计）。' };
+          },
+        });
+        reg({
+          name: 'canvas_actor_render',
+          description: 'AI 演员渲染预检：校验 actorSpec（体型/肤色/五官/发型/服装/配饰/造型）、归一化并返回中文摘要与预览舞台机位数。【建演员流水线中每次改 spec 后调用】结构校验不过会在保存前被拦下；像素三视图由打开的画布渲染（创作台 → AI 演员）。',
+          parameters: {
+            type: 'object',
+            properties: {
+              spec: { type: 'object', description: 'actorSpec：{body:{preset,shape}, skin:{tone,seed}, face:{...}, hair:{style,color}, outfit:{top,bottom,dress?,shoes,colorway}, accessories:[], styles:[]}' },
+            },
+            required: ['spec'],
+            additionalProperties: false,
+          },
+          output: textOutput,
+          timeoutMs: 15000,
+          async execute(args) {
+            const r = await methods.actorRender(args);
+            if (!r.ok) return { ok: false, text: '❌ ' + (r.error || '校验失败') };
+            return { ok: true, spec: r.spec, text: '✅ ' + r.summary + '\n' + (r.note || '') };
           },
         });
         reg({

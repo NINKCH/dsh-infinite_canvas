@@ -22937,6 +22937,49 @@ const DIRECTOR_KEY_HELP = [
 
     /** GLB 模型资产缩略图：加载资产 → 离屏 GL 渲染一帧 → dataURL（按 assetId 缓存）。 */
     const GLTF_THUMB_CACHE = new Map();
+    /**
+     * AI 演员三视图渲染（0.22）：buildActorStage 最小舞台 → GL 离屏渲染三机位 → JPEG dataUrl。
+     * 仅浏览器可用（WebGL）；失败返回 {ok:false, error}，绝不静默。
+     */
+    async function actorRenderThumbs(spec, opts) {
+      try {
+        const E2 = await loadDirectorEngine();
+        if (!E2 || typeof E2.buildActorStage !== 'function' || typeof E2.createDirectorGlRenderer !== 'function') {
+          return { ok: false, error: '引擎未就绪（缺少 buildActorStage/createDirectorGlRenderer）' };
+        }
+        const scene = E2.buildActorStage(spec, opts);
+        const W = 384, H = 384;
+        const cv = document.createElement('canvas');
+        cv.width = W; cv.height = H;
+        const glr = E2.createDirectorGlRenderer(cv);
+        if (!glr) return { ok: false, error: 'WebGL 渲染器创建失败（浏览器不支持或被禁用）' };
+        const views = [];
+        try {
+          glr.resize(W, H);
+          for (const cam of scene.cameras) {
+            scene.activeCameraId = cam.id;
+            const live = typeof E2.applyPlayhead === 'function' ? E2.applyPlayhead(scene, 0) : scene;
+            glr.draw(live, { selectedId: null, renderGround: true, renderOnly: true });
+            const gl = glr.gl || glr.glctx;
+            if (!gl || typeof gl.readPixels !== 'function') return { ok: false, error: 'GL 上下文不可读' };
+            const px = new Uint8Array(W * H * 4);
+            gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            const c2 = document.createElement('canvas');
+            c2.width = W; c2.height = H;
+            const ctx = c2.getContext('2d');
+            const img = ctx.createImageData(W, H);
+            for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
+            ctx.putImageData(img, 0, 0);
+            views.push({ view: cam.name, dataUrl: c2.toDataURL('image/jpeg', 0.86) });
+          }
+        } finally {
+          try { glr.dispose(); } catch { /* 忽略 */ }
+        }
+        return { ok: true, views };
+      } catch (e) {
+        return { ok: false, error: String((e && e.message) || e) || '渲染失败' };
+      }
+    }
     async function renderGltfThumb(assetId) {
       try {
         const E2 = await loadDirectorEngine();

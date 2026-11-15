@@ -260,6 +260,25 @@ const ok = (c, m) => { if (!c) errs.push(m); };
   ok(!kidsU.some((k) => k.id === 'c4:hair') && !kidsU.some((k) => k.id === 'c4:top') && kidsU.some((k) => k.id === 'c4:bottom'), '未知发型/上装不生成子对象，已知下装照常');
 }
 
+// ---- 8) 预览舞台：单角色最小舞台 + 三机位（纯函数，Node 可用） ----
+{
+  const scene = E.buildActorStage({ hair: { style: 'bob' }, outfit: { top: 'tee', bottom: 'pants', shoes: 'sneakers' } });
+  ok(scene && Array.isArray(scene.objects) && scene.objects.some((o) => o.id === 'm1'), '预览舞台应含角色 m1');
+  ok(scene && Array.isArray(scene.objects) && scene.objects.some((o) => /^m1:(hair|top|bottom|shoes)$/.test(o.id)), '预览舞台应含部件子对象');
+  ok(scene && Array.isArray(scene.cameras) && scene.cameras.length === 3, '预览舞台应含 3 机位（实际 ' + (scene ? scene.cameras.length : 0) + '）');
+  const front = scene.cameras.find((c) => c.name === 'front');
+  ok(front && front.pos.z > 0 && front.pos.x === 0, '正面机位应在 +Z 轴上（基础网格面向 +Z）');
+  const side = scene.cameras.find((c) => c.name === 'side');
+  ok(side && side.pos.x > 0 && Math.abs(side.pos.z) < 0.01, '侧面机位应在 +X 轴上');
+  const tq = scene.cameras.find((c) => c.name === 'threeQuarter');
+  ok(tq && tq.pos.x > 0 && tq.pos.z > 0, '3/4 机位应在 +X+Z 象限');
+  ok(scene.cameras.every((c) => c.target && c.target.y === 0.95 && c.fov === 40), '机位应看向躯干中心且 fov=40');
+  ok(scene.activeCameraId === scene.cameras[0].id, 'activeCameraId 应指向第一机位');
+  // 空 spec 不崩
+  const s2 = E.buildActorStage(null, {});
+  ok(s2 && s2.objects && s2.cameras.length === 3, '空 spec 应能构建（白模回退）');
+}
+
 if (errs.length) {
   console.error('✘ actor-engine 测试未通过（' + errs.length + ' 项）');
   for (const e of errs) console.error('  - ' + e);

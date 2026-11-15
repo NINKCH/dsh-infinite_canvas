@@ -2412,6 +2412,34 @@ function actorAppendPartObjects(objects, baseId, ob, actorSpec) {
   }
 }
 
+/**
+ * AI 演员预览舞台（0.22）：单角色最小舞台 + 三机位（正面/侧面/3/4）——纯函数，Node 可用。
+ * 基础网格面向 +Z：正面机位在 +Z。渲染像素由浏览器侧（client actorRenderThumbs）完成。
+ */
+export function buildActorStage(actorSpec, opts) {
+  const o = opts || {};
+  const scene = buildStageFromSpec({
+    title: String(o.title || 'AI 演员'),
+    characters: [{ id: 'm1', pos: { x: 0, z: 0 }, actor: actorSpec && typeof actorSpec === 'object' ? actorSpec : {} }],
+  });
+  const views = Array.isArray(o.views) && o.views.length ? o.views.map(String) : ['front', 'side', 'threeQuarter'];
+  const angles = { front: 0, side: Math.PI / 2, threeQuarter: Math.PI / 4, back: Math.PI };
+  const dist = Number(o.dist) > 0 ? Number(o.dist) : 2.6;
+  const height = Number(o.height) > 0 ? Number(o.height) : 1.35;
+  const cams = views.map((v, i) => {
+    const a = angles[v] !== undefined ? angles[v] : 0;
+    return {
+      id: 'pv' + (i + 1), name: v,
+      pos: { x: Math.round(Math.sin(a) * dist * 1000) / 1000, y: height, z: Math.round(Math.cos(a) * dist * 1000) / 1000 },
+      target: { x: 0, y: 0.95, z: 0 }, fov: 40, roll: 0, sensorFit: 'AUTO', lookAhead: 0, keys: [],
+    };
+  });
+  scene.cameras = cams;
+  if (cams.length) scene.activeCameraId = cams[0].id;
+  scene.shot = { duration: 0.5 };
+  return scene;
+}
+
 /** 欧拉角（XYZ）→ 四元数 [x,y,z,w] */
 function eulerToQuat(rx, ry, rz) {
   const hx = rx * 0.5, hy = ry * 0.5, hz = rz * 0.5;

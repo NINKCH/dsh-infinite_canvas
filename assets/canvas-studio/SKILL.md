@@ -35,6 +35,7 @@ brief → bible → assets → script → storyboard → shots_ready → generat
   绝不用 override 绕过用户没同意的事。
 - **显式推进/回退**：`canvas_production_advance`（必须带 reason）；日常推进自动，不需要调它。
 - **视频单价**：`canvas_production_set_price`（用户说"设置视频单价 X 元/秒"时调用）；自动创作预算单与批量执行估算共用，0 = 清除。单价不进预算指纹——改价不影响已批准的预算单。
+- **AI 演员（0.22 起）**：`canvas_actor_render` —— 校验/归一化 actorSpec（体型/肤色/五官/发型/服装/配饰/造型），返回中文摘要与预览机位数。建演员流水线里每次改 spec 后调用；像素三视图由画布渲染（创作台 → AI 演员）。
 
 ## 零、自动创作与引导式工作坊（先判后做）
 
