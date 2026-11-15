@@ -7,6 +7,19 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: procedural hair and wardrobe catalog.** Eight parametric
+  hairstyles (short/bob/long/ponytail/bun/curly/undercut/medium) built in
+  bind space and weighted fully to the Head bone, and fifteen clothing
+  pieces (5 tops, 4 bottoms, 3 dresses, 3 shoes) generated as offset shells
+  around the body's own region vertices — every shell vertex inherits the
+  underlying body vertex's skin weights, so clothing follows body-shape
+  morphs and every animation exactly. Parts ship as lightweight assets that
+  share the base model's skeleton/nodes/animations by reference and register
+  under reserved `__actorPart:*` ids; a character with an `actor` spec
+  automatically gets child objects (same clip/path/coloring) so hair and
+  clothing ride every keyframe. Unknown part ids throw engine-side (the
+  spec normalizer filters them one layer up), and actors without an `actor`
+  spec produce zero extra geometry.
 - **AI actors: six facial-morph parameters.** Face width, cheekbone, nose
   bridge, eye spacing, brow bone and jaw line deform the head region of the
   skinned human (dominant-bone detection, pose-space bounds so it adapts to

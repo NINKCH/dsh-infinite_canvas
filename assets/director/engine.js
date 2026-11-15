@@ -2138,6 +2138,280 @@ export function applyActorAppearance(asset, spec) {
   return { slots, warnings };
 }
 
+// ============================================================
+// AI 演员造型部件（0.22）：程序化发型 + 服装壳（蒙皮继承）。
+//   - 发型：参数化网格全权重挂 Head 骨，bind 空间构建（跟随一切头部动画）
+//   - 服装：身体区域顶点沿法线偏移成壳，joints/weights 逐顶点继承身体（体型形变自动跟随）
+//   - 部件资产：共享基础资产的 bones/nodes/animations 引用（零额外内存），只换几何，
+//     注册到保留 id "__actorPart:<base>:<part>"；舞台接线生成同名子对象随角色动画。
+//   白模纪律：部件只在 characters[].actor 显式指定时生成；未知 id 引擎侧抛错（上游 normalize 拦第一道）。
+// ============================================================
+
+/** 每顶点主导骨骼名（去 mixamorig: 前缀、小写） */
+function actorDominantBone(asset) {
+  const nv = asset.positions.length / 3;
+  const names = new Array(nv);
+  const J = asset.joints, W = asset.weights, bones = asset.bones;
+  for (let v = 0; v < nv; v++) {
+    let bi = -1, bw = 0;
+    for (let k = 0; k < 4; k++) { const w = W[v * 4 + k]; if (w > bw) { bw = w; bi = J[v * 4 + k]; } }
+    names[v] = bi >= 0 && bi < bones.length ? String(bones[bi].name || '').replace(/^mixamorig[:_]?/i, '').toLowerCase() : '';
+  }
+  return names;
+}
+
+/** 头部 bind 姿态参考：Head 与 HeadTop_End 的 bind 世界平移（沿 parent 链累计局部 t） */
+function actorHeadBindFrame(asset) {
+  const find = (re) => asset.bones.findIndex((b) => re.test(String(b.name || '')));
+  const hi = find(/mixamorig:Head$/i), ti = find(/HeadTop_End/i);
+  if (hi < 0) return null;
+  const worldOf = (bi) => {
+    let x = 0, y = 0, z = 0;
+    let cur = bi;
+    const guard = new Set();
+    while (cur >= 0 && cur < asset.bones.length && !guard.has(cur)) {
+      guard.add(cur);
+      const t = asset.bones[cur].t;
+      if (t) { x += t[0]; y += t[1]; z += t[2]; }
+      cur = Number.isFinite(asset.bones[cur].parent) ? asset.bones[cur].parent : -1;
+    }
+    return { x, y, z };
+  };
+  const head = worldOf(hi);
+  const top = ti >= 0 ? worldOf(ti) : null;
+  if (!head) return null;
+  return { head, top: top || { x: head.x, y: head.y + 14, z: head.z }, headIdx: hi };
+}
+
+/** 几何工具：球带环条带生成（帽体/垂条/发髻通用） */
+function actorRingStrip(rings, seg) {
+  const positions = [], normals = [], indices = [];
+  for (const ring of rings) {
+    ring._start = positions.length / 3;
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI * 2;
+      const x = ring.cx + ring.rx * Math.sin(a), y = ring.cy, z = ring.cz + ring.rz * Math.cos(a);
+      positions.push(x, y, z);
+      const l = Math.hypot(ring.rx, ring.ry || 0.0001, ring.rz) || 1;
+      normals.push(ring.nx !== undefined ? ring.nx : ring.rx / l, ring.ny !== undefined ? ring.ny : (ring.ry || 0.0001) / l, ring.nz !== undefined ? ring.nz : ring.rz / l);
+    }
+  }
+  for (let r = 0; r + 1 < rings.length; r++) {
+    const A = rings[r]._start, B = rings[r + 1]._start;
+    for (let i = 0; i < seg; i++) {
+      const i2 = (i + 1) % seg;
+      indices.push(A + i, B + i, B + i2, A + i, B + i2, A + i2);
+    }
+  }
+  return { positions, normals, indices };
+}
+
+/** 几何合并：多段合一（全部顶点权重到同一骨骼） */
+function actorMergeGeo(parts, headIdx) {
+  const positions = [], normals = [], indices = [], joints = [], weights = [];
+  for (const g of parts) {
+    if (!g || !g.positions || !g.positions.length) continue;
+    const off = positions.length / 3;
+    for (let i = 0; i < g.positions.length; i++) positions.push(g.positions[i]);
+    for (let i = 0; i < g.normals.length; i++) normals.push(g.normals[i]);
+    for (let i = 0; i < g.indices.length; i++) indices.push(off + g.indices[i]);
+    const n = g.positions.length / 3;
+    for (let v = 0; v < n; v++) { joints.push(headIdx, 0, 0, 0); weights.push(1, 0, 0, 0); }
+  }
+  return { positions, normals, indices: new Uint16Array(indices), joints, weights };
+}
+
+/** 服装壳：身体区域顶点沿法线偏移（flare 在区域内按高度加宽），权重逐顶点继承 */
+function actorShellFromRegion(asset, domNames, regionRe, thickness, flare) {
+  const nv = asset.positions.length / 3;
+  const map = new Map();
+  let mnY = Infinity, mxY = -Infinity;
+  for (let v = 0; v < nv; v++) {
+    if (!regionRe.test(domNames[v])) continue;
+    map.set(v, map.size);
+    const y = asset.positions[v * 3 + 1];
+    if (y < mnY) mnY = y; if (y > mxY) mxY = y;
+  }
+  if (map.size < 24) return null;
+  const span = mxY > mnY ? (mxY - mnY) : 1;
+  const positions = new Float32Array(map.size * 3);
+  const normals = new Float32Array(map.size * 3);
+  const joints = new Float32Array(map.size * 4);
+  const weights = new Float32Array(map.size * 4);
+  for (const [v, nv2] of map) {
+    const t = (asset.positions[v * 3 + 1] - mnY) / span;
+    const th = thickness * (1 + (flare || 0) * (1 - t));
+    for (let k = 0; k < 3; k++) {
+      positions[nv2 * 3 + k] = asset.positions[v * 3 + k] + asset.normals[v * 3 + k] * th;
+      normals[nv2 * 3 + k] = asset.normals[v * 3 + k];
+    }
+    for (let k = 0; k < 4; k++) { joints[nv2 * 4 + k] = asset.joints[v * 4 + k]; weights[nv2 * 4 + k] = asset.weights[v * 4 + k]; }
+  }
+  const idx = [];
+  const indices = asset.indices;
+  for (let t2 = 0; t2 + 2 < indices.length; t2 += 3) {
+    const a = map.get(indices[t2]), b = map.get(indices[t2 + 1]), c = map.get(indices[t2 + 2]);
+    if (a === undefined || b === undefined || c === undefined) continue; // 边界三角形跳过（洞露出内层身体，可接受）
+    idx.push(a, b, c);
+  }
+  if (idx.length < 90) return null;
+  return { positions, normals, indices: new Uint16Array(idx), joints, weights };
+}
+
+/** 参数化发型：全 Head 权重，bind 空间构建（帽体/垂条/发髻/马尾） */
+export function buildHairPart(asset, styleId) {
+  const style = HAIR_STYLES.find((h) => h.id === styleId);
+  if (!style) throw new Error('未知发型 id: ' + styleId);
+  const f = actorHeadBindFrame(asset);
+  if (!f) throw new Error('资产缺少 Head 骨，无法生成发型');
+  const ax = f.top.y - f.head.y;
+  const R = Math.max(2.5, Math.abs(ax) * 0.62);
+  const cx = f.head.x, cz = f.head.z;
+  const scalpY = f.head.y + Math.abs(ax) * 0.55;
+  const seg = 14;
+  const cap = (capAngle, radiusK, noise) => {
+    const rings = [];
+    const steps = 6;
+    for (let i = 0; i <= steps; i++) {
+      const phi = (i / steps) * capAngle;
+      const r = R * radiusK * Math.sin(phi) * (noise ? 1 + noise * Math.sin(i * 5.3) : 1);
+      const y = scalpY + R * radiusK * Math.cos(phi);
+      if (r <= 0.01) continue;
+      rings.push({ cx, cz, cy: y, rx: r, ry: r, rz: r });
+    }
+    return rings;
+  };
+  const hang = (fromRingY, len, r0, r1, bend) => {
+    const rings = [];
+    const steps = 5;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      rings.push({ cx: cx + bend * t * t, cz: cz - r0 * 0.6, cy: fromRingY - len * t, rx: r0 + (r1 - r0) * t, ry: r0 + (r1 - r0) * t, rz: r0 + (r1 - r0) * t, nx: 0, ny: 0, nz: -1 });
+    }
+    return rings;
+  };
+  const parts = [];
+  switch (style.shape) {
+    case 'cap': parts.push(actorRingStrip(cap(style.cap || 1.25, style.rk || 1, style.noise), seg)); break;
+    case 'bob': parts.push(actorRingStrip(cap(1.35, 1.02, 0).concat(hang(scalpY + R * 0.16, R * 1.7, R * 1.0, R * 0.7, 0)), seg)); break;
+    case 'long': parts.push(actorRingStrip(cap(1.35, 1.02, 0).concat(hang(scalpY + R * 0.16, R * 4.2, R * 1.02, R * 0.6, 0)), seg)); break;
+    case 'medium': parts.push(actorRingStrip(cap(1.35, 1.0, 0).concat(hang(scalpY + R * 0.16, R * 2.6, R * 0.98, R * 0.62, 0)), seg)); break;
+    case 'ponytail': parts.push(actorRingStrip(cap(1.1, 0.96, 0), seg), actorRingStrip(hang(scalpY + R * 0.7, R * 3.2, R * 0.4, R * 0.22, R * 0.9), 10)); break;
+    case 'bun': { const rings = []; for (let i = 0; i <= 4; i++) { const phi = (i / 4) * Math.PI; rings.push({ cx, cz: cz - R * 0.75, cy: scalpY + R * 0.75 + R * 0.42 * Math.cos(phi), rx: R * 0.45 * Math.sin(phi) + 0.01, ry: R * 0.45 * Math.sin(phi) + 0.01, rz: R * 0.45 * Math.sin(phi) + 0.01 }); } parts.push(actorRingStrip(cap(1.05, 0.94, 0), seg), actorRingStrip(rings, 10)); break; }
+    default: parts.push(actorRingStrip(cap(style.cap || 1.25, style.rk || 1, style.noise), seg));
+  }
+  const geo = actorMergeGeo(parts, f.headIdx);
+  geo.tris = geo.indices.length / 3;
+  return geo;
+}
+
+/** 服装部件：区域壳（thickness/flare/区域由目录定义），权重继承身体 */
+export function buildClothingPart(asset, partId) {
+  const part = OUTFIT_PARTS.find((p) => p.id === partId);
+  if (!part) throw new Error('未知服装部件 id: ' + partId);
+  const domNames = actorDominantBone(asset);
+  const geo = actorShellFromRegion(asset, domNames, part.region, part.thickness, part.flare || 0);
+  if (!geo) throw new Error('服装部件区域过小: ' + partId);
+  geo.tris = geo.indices.length / 3;
+  return geo;
+}
+
+/** 部件资产：共享基础资产的骨架/节点/动画（引用），只换几何 */
+export function actorPartAsset(base, geo) {
+  let mn = Infinity, mx = -Infinity;
+  for (let i = 1; i < geo.positions.length; i += 3) { const y = geo.positions[i]; if (y < mn) mn = y; if (y > mx) mx = y; }
+  return {
+    positions: geo.positions, normals: geo.normals, indices: geo.indices,
+    joints: geo.joints, weights: geo.weights,
+    bones: base.bones, nodes: base.nodes, animations: base.animations,
+    clipByName: base.clipByName, tris: geo.indices.length / 3,
+    rawHeight: (Number.isFinite(mn) && mx > mn) ? (mx - mn) : base.rawHeight,
+  };
+}
+
+const ACTOR_HAIR_DIR = [
+  { id: 'short', shape: 'cap', cap: 1.25, rk: 0.98 },
+  { id: 'bob', shape: 'bob' },
+  { id: 'long', shape: 'long' },
+  { id: 'ponytail', shape: 'ponytail' },
+  { id: 'bun', shape: 'bun' },
+  { id: 'curly', shape: 'cap', cap: 1.45, rk: 1.04, noise: 0.06 },
+  { id: 'undercut', shape: 'cap', cap: 0.95, rk: 0.9 },
+  { id: 'medium', shape: 'medium' },
+];
+export const HAIR_STYLES = ACTOR_HAIR_DIR;
+
+const ACTOR_OUTFIT_DIR = [
+  { id: 'tee', kind: 'top', region: /spine|chest|shoulder|leftarm$|rightarm$|clav/, thickness: 0.9 },
+  { id: 'shirt', kind: 'top', region: /spine|chest|shoulder|leftarm$|rightarm$|clav|hips/, thickness: 1.1 },
+  { id: 'jacket', kind: 'top', region: /spine|chest|shoulder|arm|clav|hips/, thickness: 1.5 },
+  { id: 'blouse', kind: 'top', region: /spine|chest|shoulder|arm|clav/, thickness: 1.0 },
+  { id: 'coat', kind: 'top', region: /spine|chest|shoulder|arm|clav|hips|upleg/, thickness: 1.8 },
+  { id: 'pants', kind: 'bottom', region: /hips|upleg|leg(?!.*foot)|shin/, thickness: 0.8 },
+  { id: 'shorts', kind: 'bottom', region: /hips|upleg/, thickness: 0.9 },
+  { id: 'skirt', kind: 'bottom', region: /hips|upleg/, thickness: 2.2, flare: 1.4 },
+  { id: 'jeans', kind: 'bottom', region: /hips|upleg|leg(?!.*foot)|shin/, thickness: 1.0 },
+  { id: 'dress_a', kind: 'dress', region: /spine|chest|hips|upleg/, thickness: 1.4, flare: 1.8 },
+  { id: 'dress_b', kind: 'dress', region: /spine|chest|hips|upleg|leg(?!.*foot)/, thickness: 1.2, flare: 2.4 },
+  { id: 'dress_qipao', kind: 'dress', region: /spine|chest|hips|upleg|leg(?!.*foot)/, thickness: 0.8, flare: 0.4 },
+  { id: 'sneakers', kind: 'shoes', region: /foot|toe/, thickness: 1.2 },
+  { id: 'heels', kind: 'shoes', region: /foot|toe/, thickness: 0.9 },
+  { id: 'boots', kind: 'shoes', region: /foot|toe|shin/, thickness: 1.5 },
+];
+export const OUTFIT_PARTS = ACTOR_OUTFIT_DIR;
+
+/** 部件资产注册表：保留 id "__actorPart:<baseId>:<partId>"（跨舞台复用） */
+const ACTOR_PART_ASSETS = new Map();
+function ensureActorPartAsset(baseId, base, partId, build) {
+  const key = baseId + '|' + partId;
+  let a = ACTOR_PART_ASSETS.get(key);
+  if (!a) {
+    let geo;
+    try { geo = build(); } catch { return null; }
+    a = actorPartAsset(base, geo);
+    ACTOR_PART_ASSETS.set(key, a);
+    registerGltfAsset('__actorPart:' + key, a);
+  }
+  return a;
+}
+
+/** 舞台接线：actor spec → 部件子对象列表 [{suffix, kind, partId, color}]（dress 优先于 bottom） */
+function actorChildParts(actorSpec) {
+  const out = [];
+  const a = actorSpec || {};
+  if (a.hair && HAIR_STYLES.some((h) => h.id === a.hair.style)) out.push({ suffix: 'hair', kind: 'hair', partId: a.hair.style, color: (a.hair.color || '#2b2118') });
+  const o = a.outfit || {};
+  const cw = (o.colorway || {});
+  const okTop = OUTFIT_PARTS.some((p) => p.id === o.top);
+  const okBottom = OUTFIT_PARTS.some((p) => p.id === o.bottom);
+  const okDress = OUTFIT_PARTS.some((p) => p.id === o.dress);
+  if (o.top && okTop) out.push({ suffix: 'top', kind: 'top', partId: o.top, color: cw.top || '#3a4a5a' });
+  if (o.dress && okDress) out.push({ suffix: 'dress', kind: 'dress', partId: o.dress, color: cw.bottom || '#5a3a4a' });
+  else if (o.bottom && okBottom) out.push({ suffix: 'bottom', kind: 'bottom', partId: o.bottom, color: cw.bottom || '#22262b' });
+  if (o.shoes && OUTFIT_PARTS.some((p) => p.id === o.shoes)) out.push({ suffix: 'shoes', kind: 'shoes', partId: o.shoes, color: cw.shoes || '#d8d4c8' });
+  return out;
+}
+
+/** 舞台构建钩子：为带 actor 的角色生成部件子对象（共享动画/位置/朝向，颜色独立） */
+function actorAppendPartObjects(objects, baseId, ob, actorSpec) {
+  const base = gltfAssetOf(baseId);
+  if (!base) return;
+  for (const p of actorChildParts(actorSpec)) {
+    const asset = ensureActorPartAsset(baseId, base, p.partId, () => (p.kind === 'hair' ? buildHairPart(base, p.partId) : buildClothingPart(base, p.partId)));
+    if (!asset) continue;
+    const kid = {
+      id: ob.id + ':' + p.suffix, name: ob.name + ' · ' + p.suffix,
+      kind: 'model', assetId: '__actorPart:' + baseId + '|' + p.partId,
+      typeId: ob.typeId, pos: { x: ob.pos.x, y: ob.pos.y, z: ob.pos.z }, rotY: ob.rotY,
+      h: ob.h, clip: ob.clip, animTime: ob.animTime, visible: ob.visible !== false,
+      color: /^#[0-9a-fA-F]{6}$/.test(String(p.color)) ? p.color : ACTOR_SLOT_DEFAULT_COLOR[2],
+    };
+    if (ob.scale) kid.scale = { x: ob.scale.x, y: ob.scale.y, z: ob.scale.z };
+    if (ob.path) { kid.path = ob.path; kid.pathOrigin = ob.pathOrigin; kid.pathMode = ob.pathMode; if (ob.pathFace === false) kid.pathFace = false; }
+    objects.push(kid);
+  }
+}
+
 /** 欧拉角（XYZ）→ 四元数 [x,y,z,w] */
 function eulerToQuat(rx, ry, rz) {
   const hx = rx * 0.5, hy = ry * 0.5, hz = rz * 0.5;
@@ -3460,6 +3734,7 @@ export function buildStageFromSpec(spec) {
         ob.actorSlots = app.slots;
         if (app.warnings && app.warnings.length) ob.actorWarnings = app.warnings;
       }
+      actorAppendPartObjects(objects, ob.assetId, ob, c.actor);
     }
     if (c.skinning && /^(lbs|dqs|auto)$/i.test(String(c.skinning))) ob.skinning = String(c.skinning).toLowerCase();
     if (Array.isArray(c.ik) && c.ik.length) {

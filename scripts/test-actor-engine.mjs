@@ -164,6 +164,102 @@ const ok = (c, m) => { if (!c) errs.push(m); };
   ok(ob2 && !ob2.actorFace, '不带 actor 的角色不应有 actorFace');
 }
 
+// ---- 7) 程序化部件目录：发型×8 / 服装×15 / 蒙皮壳继承权重 / 部件走蒙皮管线 / 舞台接线 ----
+{
+  const nv0 = asset.positions.length / 3;
+  const rowKey = (J, W, v) => J[v * 4] + ',' + J[v * 4 + 1] + ',' + J[v * 4 + 2] + ',' + J[v * 4 + 3]
+    + '|' + W[v * 4].toFixed(3) + ',' + W[v * 4 + 1].toFixed(3) + ',' + W[v * 4 + 2].toFixed(3) + ',' + W[v * 4 + 3].toFixed(3);
+  ok(Array.isArray(E.HAIR_STYLES) && E.HAIR_STYLES.length >= 8, '发型目录应 ≥8（实际 ' + (E.HAIR_STYLES || []).length + '）');
+  const hairIds = (E.HAIR_STYLES || []).map((h) => h.id);
+  for (const id of ['short', 'bob', 'long', 'ponytail', 'bun', 'curly', 'undercut', 'medium']) ok(hairIds.includes(id), '缺发型 ' + id);
+  const cat = Array.isArray(E.OUTFIT_PARTS) ? E.OUTFIT_PARTS : [];
+  const byId = new Map(cat.map((p) => [p.id, p]));
+  for (const id of ['tee', 'shirt', 'jacket', 'blouse', 'coat']) ok(byId.has(id), '缺上装 ' + id);
+  for (const id of ['pants', 'shorts', 'skirt', 'jeans']) ok(byId.has(id), '缺下装 ' + id);
+  for (const id of ['dress_a', 'dress_b', 'dress_qipao']) ok(byId.has(id), '缺连衣裙 ' + id);
+  for (const id of ['sneakers', 'heels', 'boots']) ok(byId.has(id), '缺鞋 ' + id);
+
+  // 发型几何：全部权重到 Head 骨；各风格几何有差异；可走蒙皮管线
+  const headIdx0 = asset.bones.findIndex((b) => /Head$/i.test(b.name || ''));
+  ok(headIdx0 >= 0, '骨骼表应含 Head');
+  const hairs = ['short', 'bob', 'long', 'ponytail', 'bun', 'curly', 'undercut', 'medium'].map((id) => E.buildHairPart(asset, id));
+  for (let i = 0; i < hairs.length; i++) {
+    const g = hairs[i];
+    ok(g && g.positions && g.positions.length >= 90 && g.positions.length % 3 === 0, '发型 ' + i + ' 顶点应 ≥30 且为 3 倍数');
+    ok(g.joints.length === (g.positions.length / 3) * 4 && g.weights.length === (g.positions.length / 3) * 4, '发型 ' + i + ' joints/weights 行宽 4');
+    let allHead = true;
+    for (let v = 0; v < g.joints.length / 4; v++) if (g.joints[v * 4] !== headIdx0) { allHead = false; break; }
+    ok(allHead, '发型 ' + i + ' 顶点应全权重到 Head 骨');
+    ok(g.indices instanceof Uint16Array && g.indices.length % 3 === 0, '发型 ' + i + ' 索引应为 Uint16Array 且 3 倍数');
+    // 各风格几何不同（逐字节比较 positions）
+    for (let j = 0; j < i; j++) {
+      if (hairs[j].positions.length === g.positions.length) {
+        let same = true;
+        for (let k = 0; k < g.positions.length; k++) if (hairs[j].positions[k] !== g.positions[k]) { same = false; break; }
+        if (same) { ok(false, '发型 ' + i + ' 与 ' + j + ' 几何完全相同'); }
+      }
+    }
+  }
+  const pa = E.actorPartAsset(asset, hairs[1]);
+  ok(pa && pa.bones.length === asset.bones.length && pa.nodes === asset.nodes && pa.animations === asset.animations, '部件资产应共享骨架/节点/动画引用');
+  const sk = E.skinModel(pa, 'idle', 0, null, null, {});
+  ok(sk && sk.pos.length === hairs[1].positions.length, '部件资产应能走蒙皮管线（输出长度一致）');
+
+  // 服装壳：顶点 = 身体区域顶点沿法线偏移；joints/weights 行来自身体顶点
+  const tee = E.buildClothingPart(asset, 'tee');
+  ok(tee && tee.positions.length >= 600, 'tee 壳顶点应 ≥200（实际 ' + (tee.positions.length / 3) + '）');
+  ok(tee.joints.length === (tee.positions.length / 3) * 4, 'tee joints 行宽 4');
+  // 壳顶点权重行必须能在身体网格中找到同行（继承自身体顶点）
+  const bodyRows = new Map();
+  for (let v = 0; v < nv0; v++) bodyRows.set(rowKey(asset.joints, asset.weights, v), v);
+  let inherited = 0;
+  const teeN = tee.positions.length / 3;
+  for (let v = 0; v < teeN; v++) if (bodyRows.has(rowKey(tee.joints, tee.weights, v))) inherited++;
+  ok(inherited >= teeN * 0.95, '壳顶点权重行 ≥95% 继承自身体（实际 ' + ((inherited / teeN) * 100).toFixed(1) + '%）');
+  // 区域划分：tee 不含手/足；pants 含腿不含脊柱上段；shoes 只含足
+  const partBoneNames = (g) => {
+    const names = new Set();
+    for (let v = 0; v < g.joints.length / 4; v++) names.add(String((asset.bones[g.joints[v * 4]] || {}).name || '').replace(/^mixamorig:/i, '').toLowerCase());
+    return names;
+  };
+  const teeBones = partBoneNames(tee);
+  ok(!/hand|foot/.test([...teeBones].join(',')), 'tee 壳不应含手/足骨顶点（' + [...teeBones].join(',') + '）');
+  const pants = E.buildClothingPart(asset, 'pants');
+  const pantsBones = partBoneNames(pants);
+  ok(/upleg|leg|hips/.test([...pantsBones].join(',')), 'pants 壳应含髋/腿骨');
+  const shoes = E.buildClothingPart(asset, 'sneakers');
+  ok(/foot|toe/.test([...partBoneNames(shoes)].join(',')), 'shoes 壳应含足骨');
+  // 未知部件 id：引擎侧兜底报错（normalize 层在更上游）
+  let threw = false;
+  try { E.buildClothingPart(asset, 'spaceArmor'); } catch (e) { threw = /spaceArmor/.test(String(e && e.message)); }
+  ok(threw, '未知部件 id 应抛出带 id 的错误');
+  threw = false;
+  try { E.buildHairPart(asset, 'dragonHorn'); } catch (e) { threw = /dragonHorn/.test(String(e && e.message)); }
+  ok(threw, '未知发型 id 应抛出带 id 的错误');
+
+  // 舞台接线：actor 指定发型/上装/下装/鞋 → 生成部件子对象（同 clip/pos/rotY/h，颜色来自 spec）
+  const stage = E.buildStageFromSpec({ characters: [{ id: 'c1', pos: { x: 0, z: 0 },
+    actor: { hair: { style: 'ponytail', color: '#1a1a1a' },
+      outfit: { top: 'jacket', bottom: 'jeans', shoes: 'boots', colorway: { top: '#202233', bottom: '#303445', shoes: '#554444' } } } }] });
+  const kids = stage.objects.filter((o) => /^c1:(hair|top|bottom|shoes)$/.test(o.id));
+  ok(kids.length === 4, '应生成 4 个部件子对象（实际 ' + kids.length + '）');
+  const hairKid = kids.find((k) => k.id === 'c1:hair');
+  ok(hairKid && hairKid.assetId.indexOf('__actorPart:') === 0 && hairKid.clip === 'idle' && hairKid.color === '#1a1a1a', '发型子对象应带保留 assetId/同 clip/发色');
+  const topKid = kids.find((k) => k.id === 'c1:top');
+  ok(topKid && topKid.color === '#202233' && topKid.pos && topKid.pos.x === 0, '上装子对象应带配色与同位置');
+  ok(!kids.some((k) => k.actorSlots), '部件子对象不应再带 actorSlots');
+  // dress：给了 dress 时不再生成 bottom 子对象
+  const stageD = E.buildStageFromSpec({ characters: [{ id: 'c3', pos: { x: 0, z: 0 },
+    actor: { outfit: { top: 'tee', dress: 'dress_a', bottom: 'pants', shoes: 'heels' } } }] });
+  const kidsD = stageD.objects.filter((o) => /^c3:(hair|top|bottom|shoes|dress)$/.test(o.id));
+  ok(kidsD.some((k) => k.id === 'c3:dress') && !kidsD.some((k) => k.id === 'c3:bottom'), 'dress 优先：生成 dress 子对象且不生成 bottom');
+  // 未知 id：引擎兜底——不崩、不生成对应子对象
+  const stageU = E.buildStageFromSpec({ characters: [{ id: 'c4', pos: { x: 0, z: 0 },
+    actor: { hair: { style: 'dragonHorn' }, outfit: { top: 'spaceArmor', bottom: 'pants', shoes: 'sneakers' } } }] });
+  const kidsU = stageU.objects.filter((o) => /^c4:/.test(o.id));
+  ok(!kidsU.some((k) => k.id === 'c4:hair') && !kidsU.some((k) => k.id === 'c4:top') && kidsU.some((k) => k.id === 'c4:bottom'), '未知发型/上装不生成子对象，已知下装照常');
+}
+
 if (errs.length) {
   console.error('✘ actor-engine 测试未通过（' + errs.length + ' 项）');
   for (const e of errs) console.error('  - ' + e);
