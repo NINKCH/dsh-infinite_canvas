@@ -7,6 +7,16 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: the character library is now "AI actor templates".** The
+  cross-project library keeps its old shape (every existing subject works
+  unchanged) but subjects may now carry an `actor` layer — a spec plus style
+  variants — and the six official templates became real 3D actors with
+  validated specs (body preset, skin tone, hair style/color, outfit with
+  colorway, one or two wardrobe variants each: Lin Mo, Mira, Old Zhou,
+  Xiaoman, Ethan, Alan). Cards with an actor render a live three-view
+  preview thumbnail (cached, graceful "🎭" fallback), show their style
+  count, and the library/panel/tabs are renamed AI演员 (zh) / AI Actors
+  (en) across the rail, composer and modal.
 - **AI actors: preview stage, browser three-view render and the
   `canvas_actor_render` tool.** `buildActorStage` builds a minimal
   single-character stage (white-box fallback for empty specs) with three

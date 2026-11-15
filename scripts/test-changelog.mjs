@@ -121,6 +121,7 @@ const COVERAGE = [
   { sha: 'c71cffd', keys: [/facial morph parameters|six facial|face width|facial-morph/i] },
   { sha: '90f2f92', keys: [/hair and wardrobe|procedural hair|skinned shells|wardrobe catalog/i] },
   { sha: '8fa2e71', keys: [/preview stage|three-view|three view|canvas_actor_render/i] },
+  { sha: 'f575e32', keys: [/AI actor templates|ActorThumb|three-view preview|library is now/i] },
 ];
 for (const c of COVERAGE) {
   ok(c.keys.some((re) => re.test(coverageText)), '未发版提交 ' + c.sha + ' 在 CHANGELOG（Unreleased 或最新已发布段）里找不到对应记录（补记不全）');
