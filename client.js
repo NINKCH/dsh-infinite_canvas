@@ -1181,6 +1181,8 @@ function revealCanvasInRight() {
       'subjSeries': '本系列',
       'subjOfficial': 'AI演员模板',
       'subjStylesN': 'AI 造型 ×{n}',
+      'subjExportStyle': '导出到角色风格',
+      'subjStyleOnly': '已注入演员风格提示词（无参考图）',
       'subjEmpty': '角色库还是空的：从「本系列」导入角色，或新建后生成设定图。',
       'subjNoMatch': '没有匹配的角色',
       'subjNew': '新建演员',
@@ -2499,6 +2501,8 @@ function revealCanvasInRight() {
       'subjSeries': 'This series',
       'subjOfficial': 'AI actor templates',
       'subjStylesN': 'Styles ×{n}',
+      'subjExportStyle': 'Export style',
+      'subjStyleOnly': 'Style prompt injected (no reference images)',
       'subjEmpty': 'The library is empty: import from this series, or create a character and generate a sheet.',
       'subjNoMatch': 'No matching characters',
       'subjNew': 'New actor',
@@ -4906,14 +4910,36 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       return out;
     }
     /** 把角色参考图挂到画布：已有同资产图片节点直接复用；选中目标节点时自动接 ref 并写入 @角色名@。 */
-    async function applySubjectToCanvas(subject, targetNodeId) {
+    /** 导出到角色三风格（0.22）：ACTOR_EXPORT_STYLES 与 actor-spec.js 的 EXPORT_STYLE_PRESETS 同源移植（一致性由 test-actor-ui 互钉） */
+    const ACTOR_EXPORT_STYLES = {
+      anime2d: {
+        id: 'anime2d', labelZh: '2D 动画风格', labelEn: '2D Anime', anchor: '2D动画风格',
+        promptZh: '以 2D 动画风格呈现角色：{actorDesc}。赛璐璐上色、干净线稿、动画截图质感、全身立绘、高一致性。',
+        promptEn: 'Render the character in 2D anime style: {actorDesc}. Cel shading, clean lineart, anime screenshot quality, full-body, high consistency.',
+      },
+      model3d: {
+        id: 'model3d', labelZh: '3D 建模风格', labelEn: '3D Model', anchor: '3D建模风格',
+        promptZh: '以 3D 建模渲染风格呈现角色：{actorDesc}。PBR 材质、棚拍三点光、次时代游戏角色立绘质感、全身立绘。',
+        promptEn: 'Render the character in 3D model style: {actorDesc}. PBR materials, studio three-point lighting, AAA game character render, full-body.',
+      },
+      live: {
+        id: 'live', labelZh: '真人写实风格', labelEn: 'Live Action', anchor: '真人写实',
+        promptZh: '以真人写实风格呈现角色：{actorDesc}。写实摄影质感、自然皮肤纹理、电影感打光、85mm 人像镜头、全身照。',
+        promptEn: 'Render the character in photorealistic live-action style: {actorDesc}. Photographic realism, natural skin texture, cinematic lighting, 85mm portrait, full-body.',
+      },
+    };
+    async function applySubjectToCanvas(subject, targetNodeId, opts) {
       const sub = normalizeSubject(subject);
       if (!sub.name) return 0;
+      const styleId = opts && opts.style && ACTOR_EXPORT_STYLES[opts.style] ? opts.style : 'live';
+      const styleTpl = ACTOR_EXPORT_STYLES[styleId];
+      const styleText = (effLang() !== 'en' ? styleTpl.promptZh : styleTpl.promptEn).replace('{actorDesc}', sub.desc || sub.name || '');
       const target = targetNodeId ? S.graph.nodes[targetNodeId] : null;
       // 参考图只取图片资产：音频（音色）不建画布节点，避免把 mp3 当图片节点挂上去
       const recs = await Promise.all(sub.assetIds.slice(0, 16).map((id) => idbGet(id).catch(() => null)));
       const ids = sub.assetIds.slice(0, 16).filter((id, i) => recs[i] && recs[i].kind === 'image').slice(0, 8);
-      if (!ids.length) { toast(T('subjNoAssets')); return 0; }
+      // AI 演员（0.22）允许无参考图：仍注入风格模板 + @提及；纯文字卡才走「缺资产」早退
+      if (!ids.length && !sub.actor) { toast(T('subjNoAssets')); return 0; }
       const existing = Object.values(S.graph.nodes).filter((nd) => nd && nd.type === 'image' && ids.includes(String(nd.data && nd.data.assetId)));
       const have = new Set(existing.map((nd) => String(nd.data.assetId)));
       const created = [];
@@ -4941,12 +4967,13 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
         if (!cur.includes(mention)) {
           update((s) => {
             const g = s.graph.nodes[target.id];
-            if (g) g.data.prompt = (cur ? cur + ' ' : '') + mention;
+            if (g) g.data.prompt = (cur ? cur + ' ' : '') + mention + ' ' + styleText;
           });
         }
       }
       flushSave();
-      toast(T('subjApplied').replace('{n}', String(nodes.length)).replace('{linked}', added ? T('subjLinked').replace('{n}', String(added)) : ''));
+      if (!ids.length && sub.actor) toast(T('subjStyleOnly'));
+      else toast(T('subjApplied').replace('{n}', String(nodes.length)).replace('{linked}', added ? T('subjLinked').replace('{n}', String(added)) : ''));
       return nodes.length;
     }
     /** 为角色创建「设定图」图片节点；生成结果会经 commitGenResult 自动回挂角色库。 */
@@ -21581,6 +21608,7 @@ const DIRECTOR_KEY_HELP = [
       const [editing, setEditing] = useState(null);
       const [linkFor, setLinkFor] = useState(null);
       const [busy, setBusy] = useState(false);
+      const [styleSel, setStyleSel] = useState(() => lsGet('dsh-ic:actorStyle', 'live')); // 导出到角色三风格（持久化）
       const zh = effLang() !== 'en';
       const bible = loadBible(S.activeId);
       const series = (bible.characters || []).filter((c) => c && String(c.name || '').trim()).map((c) => normalizeSubject({
@@ -21611,6 +21639,9 @@ const DIRECTOR_KEY_HELP = [
           h('option', { value: '' }, T('subjFilterAll')), h('option', { value: 'child' }, T('subjChild')), h('option', { value: 'youth' }, T('subjYouth')), h('option', { value: 'middle' }, T('subjMiddle')), h('option', { value: 'elder' }, T('subjElder'))),
         h('select', { className: 'dshic-select', value: culture, onChange: (e) => setCulture(e.target.value), onPointerDown: (e) => e.stopPropagation() },
           h('option', { value: '' }, T('subjFilterAll')), h('option', { value: 'asia' }, T('subjAsia')), h('option', { value: 'west' }, T('subjWest')), h('option', { value: 'other' }, T('subjOtherCulture'))),
+        h('select', { className: 'dshic-select', 'data-role': 'actor-export-style', title: T('subjExportStyle'), value: styleSel,
+          onChange: (e) => { setStyleSel(e.target.value); lsSet('dsh-ic:actorStyle', e.target.value); }, onPointerDown: (e) => e.stopPropagation() },
+          Object.keys(ACTOR_EXPORT_STYLES).map((k) => h('option', { key: k, value: k }, effLang() !== 'en' ? ACTOR_EXPORT_STYLES[k].labelZh : ACTOR_EXPORT_STYLES[k].labelEn))),
         h('div', { className: 'dshic-flex' }),
         tab === 'mine' ? h('button', { type: 'button', className: 'dshic-btn dshic-primary', onClick: () => setEditing(emptySubject()), onPointerDown: (e) => e.stopPropagation() }, T('subjNew')) : null,
         tab === 'series' && series.length ? h('button', {
@@ -21639,7 +21670,7 @@ const DIRECTOR_KEY_HELP = [
         } finally { setBusy(false); }
       }
       const apply = async (s) => {
-        const n = await applySubjectToCanvas(s, targetNodeId || '');
+        const n = await applySubjectToCanvas(s, targetNodeId || '', { style: styleSel });
         if (n && targetNodeId) closeStudioModal();
       };
       const saveDraft = () => {
@@ -26369,7 +26400,7 @@ const DIRECTOR_KEY_HELP = [
           // IC-01：下载侧扩展名判定的纯函数出口（供 scripts/test-download-ext.mjs 直接断言）
           window.__DSH_IC_MEDIA__ = { extForDownload };
           // 跨项目角色库：组件 + 数据层出口（供 test-panel-layout / test-subjects 直渲染与断言）
-          window.__DSH_IC_SUBJECTS__ = { SubjectsTab, normalizeSubject, loadSubjects, upsertSubject, removeSubject, OFFICIAL_SUBJECTS };
+          window.__DSH_IC_SUBJECTS__ = { SubjectsTab, normalizeSubject, loadSubjects, upsertSubject, removeSubject, OFFICIAL_SUBJECTS, EXPORT_STYLES: ACTOR_EXPORT_STYLES };
           // 确定性图像工具：能力注册表 + 本地超分（供 scripts/test-image-tools.mjs 直接断言）
           window.__DSH_IC_IMGTOOLS__ = { IMAGE_TOOL_CAPS, imageToolCaps, upscaleImageBlob };
           // 工作流工具箱：保存/插入/资产重映射（供 scripts/test-workflows.mjs 真实执行）

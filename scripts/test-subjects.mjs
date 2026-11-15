@@ -20,7 +20,7 @@ has('saveAssetRecord(GENERAL_PID, kind, blob', '复制资产未落到 GENERAL_PI
 has('if (rec && rec.projectId === GENERAL_PID)', '已是通用资产时未跳过复制');
 
 // 应用到画布：建参考图节点 + ref 连线 + @角色名@
-has('async function applySubjectToCanvas(subject, targetNodeId)', '缺少 applySubjectToCanvas');
+has('async function applySubjectToCanvas(subject, targetNodeId, opts)', '缺少 applySubjectToCanvas');
 has("if (connect(nd, 'out', target, 'ref')) added++;", '应用角色未接 ref 口');
 has("const mention = '@' + sub.name + '@';", '应用角色未写入 @角色名@');
 has('function createSubjectSheetNode(subject)', '缺少角色设定图节点');

@@ -137,6 +137,29 @@ ok(src.includes("'subjTab': 'AI演员'") && src.includes("'subjOfficial': 'AI演
 ok(src.includes("'subjTab': 'AI Actors'") && src.includes("'subjOfficial': 'AI actor templates'"), 'en 改名缺失（AI Actors/AI actor templates）');
 ok(src.includes("'subjStylesN': 'AI 造型 ×{n}'") && src.includes("'subjStylesN': 'Styles ×{n}'"), '缺 subjStylesN 词条（zh/en）');
 
+// ---- 4) A7 导出三风格：client 移植表与 actor-spec.js 深度一致 + 注入/选择器 ----
+ok(/async function applySubjectToCanvas\(subject, targetNodeId, opts\)/.test(src), 'applySubjectToCanvas 应带 opts（style）参数');
+ok(/const styleId = opts && opts\.style && ACTOR_EXPORT_STYLES\[opts\.style\] \? opts\.style : 'live';/.test(src), 'style 缺省应回退 live');
+ok(/g\.data\.prompt = \(cur \? cur \+ ' ' : ''\) \+ mention \+ ' ' \+ styleText;/.test(src), '应把风格模板注入目标节点 prompt');
+ok(/if \(!ids\.length && !sub\.actor\) \{ toast\(T\('subjNoAssets'\)\); return 0; \}/.test(src), '无参考图早退应放过 AI 演员（actor 允许纯提示词注入）');
+ok(/applySubjectToCanvas\(s, targetNodeId \|\| '', \{ style: styleSel \}\)/.test(src), 'SubjectsTab 应用应传选中风格');
+ok(/'data-role': 'actor-export-style'/.test(src), '缺导出风格选择器（data-role actor-export-style）');
+ok(/lsSet\('dsh-ic:actorStyle', e\.target\.value\)/.test(src), '风格选择应持久化到 localStorage');
+ok(src.includes("'subjStyleOnly'") && src.includes("'subjExportStyle'"), '缺 subjStyleOnly/subjExportStyle 词条（zh）');
+{
+  const ported = SEAM && SEAM.EXPORT_STYLES;
+  ok(!!ported && typeof ported === 'object', '__DSH_IC_SUBJECTS__.EXPORT_STYLES 缝隙缺失');
+  const spec = await import('../actor-spec.js');
+  const ref = spec.EXPORT_STYLE_PRESETS;
+  for (const id of Object.keys(ref)) {
+    const a = ported && ported[id], b = ref[id];
+    ok(!!a, 'client 移植表缺 ' + id);
+    if (!a) continue;
+    ok(a.labelZh === b.labelZh && a.labelEn === b.labelEn && a.anchor === b.anchor, id + ' label/anchor 与 actor-spec.js 漂移');
+    ok(a.promptZh === b.promptZh && a.promptEn === b.promptEn, id + ' prompt 模板与 actor-spec.js 漂移');
+  }
+}
+
 if (errs.length) {
   console.error('✘ actor-ui 测试未通过（' + errs.length + ' 项）');
   for (const e of errs) console.error('  - ' + e);
