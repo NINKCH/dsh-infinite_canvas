@@ -40,7 +40,8 @@ brief → bible → assets → script → storyboard → shots_ready → generat
   `canvas_actor_draft`（一句话 + 参考图 assetIds ≤4 → 多模态造型师产 spec，编造 id 自动回退并告知）
   → `canvas_actor_render`（结构预检：校验/摘要/机位；改 spec 后每次调用）
   → `canvas_actor_save`（存入 AI 演员库，name + actor.spec 必填，styles ≤12）
-  → `canvas_actor_list`（列库拿 id）。参考图来源：`canvas_import_asset`（本地/URL）或 `canvas_list_assets`。
+  → `canvas_actor_list`（列库拿 id）→ `canvas_actor_style`（造型库：add/rename/remove/apply，
+  同一演员换装拍不同剧；apply 返回深合并 spec 不落库）。参考图来源：`canvas_import_asset`（本地/URL）或 `canvas_list_assets`。
 
 ## 零、自动创作与引导式工作坊（先判后做）
 

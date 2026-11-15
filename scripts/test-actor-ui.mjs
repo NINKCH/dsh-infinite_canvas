@@ -146,6 +146,12 @@ ok(/applySubjectToCanvas\(s, targetNodeId \|\| '', \{ style: styleSel \}\)/.test
 ok(/'data-role': 'actor-export-style'/.test(src), '缺导出风格选择器（data-role actor-export-style）');
 ok(/lsSet\('dsh-ic:actorStyle', e\.target\.value\)/.test(src), '风格选择应持久化到 localStorage');
 ok(src.includes("'subjStyleOnly'") && src.includes("'subjExportStyle'"), '缺 subjStyleOnly/subjExportStyle 词条（zh）');
+
+// ---- 5) A8 造型库：编辑卡造型编辑器 + i18n ----
+ok(/'data-role': 'actor-styles-editor'/.test(src), '缺造型编辑器（data-role actor-styles-editor）');
+ok(/'data-role': 'actor-style-add'/.test(src), '缺添加造型按钮（data-role actor-style-add）');
+ok(/length >= 12/.test(src), '造型添加应受 12 套上限约束');
+ok(src.includes("'subjStyleAdd'") && src.includes("'subjStyleDel'") && src.includes("'subjStyleHint'"), '缺造型编辑 i18n 词条');
 {
   const ported = SEAM && SEAM.EXPORT_STYLES;
   ok(!!ported && typeof ported === 'object', '__DSH_IC_SUBJECTS__.EXPORT_STYLES 缝隙缺失');

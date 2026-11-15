@@ -102,6 +102,33 @@ if (render) {
     const lst = await list.execute({}, {});
     ok(lst && lst.ok === true && Array.isArray(lst.items) && lst.items.some((a) => a.id === (good && good.subjectId)), 'list 应能读回刚存的演员');
     ok(lst && lst.items.every((a) => typeof a.summary === 'string' && a.summary.length > 0), 'list 条目应含中文摘要');
+
+    // ---- canvas_actor_style：add/rename/remove/apply ----
+    const sty = byName.get('canvas_actor_style');
+    ok(!!sty, '缺 canvas_actor_style 工具');
+    if (sty && good && good.subjectId) {
+      const sid = good.subjectId;
+      const add1 = await sty.execute({ subjectId: sid, op: 'add', name: '冬装', specOverride: { outfit: { top: 'coat', colorway: { top: '#20222a' } } } }, {});
+      ok(add1 && add1.ok === true, '造型 add 应成功（实际：' + JSON.stringify(add1 && add1.text) + '）');
+      const add2 = await sty.execute({ subjectId: sid, op: 'add', name: '运动装', specOverride: { outfit: { top: 'tee', colorway: { top: '#c8d2dc' } } } }, {});
+      ok(add2 && add2.ok === true, '第二个造型 add 应成功');
+      const styleId2 = add2 && add2.styles ? add2.styles[add2.styles.length - 1].id : '';
+      const ren = await sty.execute({ subjectId: sid, op: 'rename', styleId: styleId2, name: '运动装改' }, {});
+      ok(ren && ren.ok === true, '造型 rename 应成功');
+      const app = await sty.execute({ subjectId: sid, op: 'apply', styleId: (add1 && add1.styles ? add1.styles[add1.styles.length - 1].id : '') }, {});
+      ok(app && app.ok === true && app.mergedSpec && app.mergedSpec.outfit.top === 'coat', 'apply 应返回深合并 spec（outfit.top=coat，实际：' + JSON.stringify(app && app.mergedSpec && app.mergedSpec.outfit && app.mergedSpec.outfit.top) + '）');
+      ok(app && app.summary && app.summary.length > 0, 'apply 应返回中文摘要');
+      const bad = await sty.execute({ subjectId: sid, op: 'apply', styleId: 'nope' }, {});
+      ok(bad && bad.ok === false && /不存在/.test(bad.text || ''), 'apply 不存在的 styleId 应拒绝');
+      const badOp = await sty.execute({ subjectId: sid, op: 'destroy' }, {});
+      ok(badOp && badOp.ok === false, '非法 op 应拒绝');
+      // 上限 12：继续 add 到超限
+      let capped = null;
+      for (let i = 0; i < 12; i++) capped = await sty.execute({ subjectId: sid, op: 'add', name: '填充' + i, specOverride: {} }, {});
+      ok(capped && capped.ok === false && /上限 12/.test(capped.text || ''), '第 13 套造型应被拒（实际：' + JSON.stringify(capped && capped.text) + '）');
+      const rm = await sty.execute({ subjectId: sid, op: 'remove', styleId: styleId2 }, {});
+      ok(rm && rm.ok === true, '造型 remove 应成功');
+    }
   }
 }
 

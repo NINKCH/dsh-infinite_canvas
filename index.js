@@ -5475,6 +5475,54 @@ export function apply(ctx) {
         }));
         return { ok: true, items };
       },
+      /** 造型库操作（0.22）：add/rename/remove/apply——同一演员换装拍不同剧。
+       *  apply 不落库：返回 base 深合并 override 后的 spec（发型/服装/配饰/配色取覆盖值），供渲染/另存。 */
+      async actorStyle(args) {
+        const subjectId = String((args && args.subjectId) || '');
+        const op = String((args && args.op) || '');
+        if (!['add', 'rename', 'remove', 'apply'].includes(op)) return { ok: false, error: 'op 必须是 add/rename/remove/apply' };
+        const store = methods.actorStoreRead();
+        const rec = store.find((a) => a.id === subjectId);
+        if (!rec || !rec.actor) return { ok: false, error: '演员不存在或缺 actor 层：' + subjectId };
+        const styles = Array.isArray(rec.actor.styles) ? rec.actor.styles.slice() : [];
+        const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+        if (op === 'add') {
+          if (styles.length >= 12) return { ok: false, error: '造型已达上限 12 套' };
+          const ov = isObj(args.specOverride) ? args.specOverride : {};
+          const st = {
+            id: String(args.styleId || '') || ('style_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+            name: String(args.name || '').trim().slice(0, 60) || '造型' + (styles.length + 1),
+            specOverride: normalizeActorSpec(ov),
+          };
+          if (styles.some((q) => q.id === st.id)) return { ok: false, error: '造型 id 重复：' + st.id };
+          styles.push(st);
+        } else if (op === 'rename') {
+          const st = styles.find((q) => q.id === String(args.styleId || ''));
+          if (!st) return { ok: false, error: '造型不存在：' + (args.styleId || '') };
+          st.name = String(args.name || '').trim().slice(0, 60) || st.name;
+        } else if (op === 'remove') {
+          const sid = String(args.styleId || '');
+          const i = styles.findIndex((q) => q.id === sid);
+          if (i < 0) return { ok: false, error: '造型不存在：' + sid };
+          styles.splice(i, 1);
+        } else {
+          const st = styles.find((q) => q.id === String(args.styleId || ''));
+          if (!st) return { ok: false, error: '造型不存在：' + (args.styleId || '') };
+          const ov = normalizeActorSpec(isObj(st.specOverride) ? st.specOverride : {});
+          const base = normalizeActorSpec(rec.actor.spec);
+          const merged = normalizeActorSpec({
+            ...base,
+            hair: Object.keys(ov.hair || {}).length ? ov.hair : base.hair,
+            outfit: Object.keys(ov.outfit || {}).length ? ov.outfit : base.outfit,
+            accessories: (ov.accessories && ov.accessories.length) ? ov.accessories : base.accessories,
+          });
+          return { ok: true, mergedSpec: merged, summary: describeActorSpec(merged), styles };
+        }
+        rec.actor.styles = styles;
+        rec.updatedAt = Date.now();
+        methods.actorStoreWrite(store);
+        return { ok: true, styles };
+      },
       async productionStatus(args) {
         const pid = String((args && args.projectId) || '');
         if (!pid) return { ok: false, error: '缺少 projectId' };
@@ -6706,6 +6754,30 @@ export function apply(ctx) {
             const r = await methods.actorList();
             if (!r.ok || !r.items.length) return { ok: true, text: 'AI 演员库为空——用 canvas_actor_draft + canvas_actor_save 建第一个演员。' };
             return { ok: true, items: r.items, text: r.items.map((a) => '· ' + a.id + ' 「' + a.name + '」' + a.summary + '（造型 ' + a.styles + '）').join('\n') };
+          },
+        });
+        reg({
+          name: 'canvas_actor_style',
+          description: 'AI 演员造型库操作（同一演员换装拍不同剧）：op=add（name + specOverride，≤12 套）/ rename（styleId + name）/ remove（styleId）/ apply（styleId → 返回深合并后的 spec 与摘要，不落库）。先 canvas_actor_list 拿 subjectId。',
+          parameters: {
+            type: 'object',
+            properties: {
+              subjectId: { type: 'string', description: '演员 id（canvas_actor_list 返回）' },
+              op: { type: 'string', enum: ['add', 'rename', 'remove', 'apply'], description: '操作' },
+              styleId: { type: 'string', description: '造型 id（rename/remove/apply 必填；add 可自定义）' },
+              name: { type: 'string', description: '造型名（add/rename）' },
+              specOverride: { type: 'object', description: 'add：覆盖字段（hair/outfit/accessories，如 {outfit:{top:"coat", colorway:{top:"#20222a"}}}）' },
+            },
+            required: ['subjectId', 'op'],
+            additionalProperties: false,
+          },
+          output: textOutput,
+          timeoutMs: 15000,
+          async execute(args) {
+            const r = await methods.actorStyle(args);
+            if (!r.ok) return { ok: false, text: '❌ ' + (r.error || '造型操作失败') };
+            if (args.op === 'apply') return { ok: true, mergedSpec: r.mergedSpec, summary: r.summary, text: '✅ 造型已合成：' + r.summary + '（可用 canvas_actor_render 预检 / canvas_actor_save 另存为新演员）' };
+            return { ok: true, styles: r.styles, text: '✅ 造型库已更新，现共 ' + (r.styles ? r.styles.length : 0) + ' 套' };
           },
         });
         reg({
