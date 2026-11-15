@@ -7,6 +7,17 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: preview stage, browser three-view render and the
+  `canvas_actor_render` tool.** `buildActorStage` builds a minimal
+  single-character stage (white-box fallback for empty specs) with three
+  orbit cameras (front on +Z, side, three-quarter) for portrait previews;
+  the open canvas renders the pixel JPEGs via the GL renderer (the host has
+  no WebGL, so the RPC does validation + normalization + a Chinese summary
+  + camera-count check instead — no silent pixel fakery). The new
+  `canvas_actor_render` agent tool runs that pre-check on every spec edit
+  in the actor-building pipeline; specs may be partial (drafts), unknown
+  sections are rejected by type, and the reply hints when `face` params or
+  style variants are missing.
 - **AI actors: procedural hair and wardrobe catalog.** Eight parametric
   hairstyles (short/bob/long/ponytail/bun/curly/undercut/medium) built in
   bind space and weighted fully to the Head bone, and fifteen clothing
