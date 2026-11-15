@@ -7,6 +7,14 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: export to character in three styles — 2D anime / 3D model /
+  photorealistic live-action.** Applying an actor to a canvas role now
+  injects a style-anchored prompt template (the chosen style is remembered)
+  alongside the @mention and reference wiring; actors without reference
+  images (like the official templates) inject the style prompt only instead
+  of refusing for missing assets. The client-side template table is ported
+  from `actor-spec.js` and pinned byte-for-byte by a consistency test so
+  the two copies cannot drift.
 - **AI actors: the AI actor-building pipeline is live — 100% agent-driven.**
   `canvas_actor_draft` turns a one-line brief plus up to four reference
   images (local files via `canvas_import_asset` or asset-library ids) into a
