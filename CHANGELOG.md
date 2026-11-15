@@ -19,6 +19,15 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   three export-to-character image templates (2D anime / 3D model /
   photorealistic live-action) used when casting an actor onto a role.
 
+### Fixed
+- (nothing in this cycle yet)
+
+### Changed
+- (nothing in this cycle yet)
+
+### Internal
+- (nothing in this cycle yet)
+
 ## [0.21.0] — 2026-11-15
 
 ### Added

@@ -113,46 +113,9 @@ if (unrelHasEntries) {
 // 每个未发版提交必须能在 Unreleased 段里找到对应的关键词组之一（任一命中即算覆盖）。
 // OBS-1 硬要求（QA 判据）：清单**手工维护**，绝不从 `git log` 动态生成——动态清单会自证
 // （脚本生成的清单当然自己全中，"缺一必红"退化成摆设）。数量相等 + 逐 sha 关键词命中，两条都拦。
+// 0.21.0 已发布：其覆盖清单随发版全部转入已发布段核对，未发版清单从此重新累积。
+// （旧条目 84b4e23…37f2049 已随 0.21.0 进入 main，保留会报「不在 main..dev」。）
 const COVERAGE = [
-  // 0.20.5 已发布（2026-11-11）：历史行随发版清零（记录已在 [0.20.5] 段）。
-  // 当前未发版：3D-BOX 第一批 + 第二排（四/十二方位截图 + 自然语言改景）。
-  { sha: '84b4e23', keys: [/3D-BOX|one-line previz|scene preset|camera move|scene presets|director style/i] },
-  { sha: 'f0e5f4a', keys: [/4-view|12-view|four\/twelve|view screenshots|action=edit|natural-language|edit a scene/i] },
-  { sha: 'f73d07e', keys: [/AI camera|camera keyframes|planCameraMotion|action=camera|natural-language `prompt`/i] },
-  { sha: '0fa1ede', keys: [/hand-drawn camera path|cameraPathKeys|draw camera path|手绘运镜/i] },
-  { sha: '7772d4c', keys: [/3D-BOX library|My 3D-BOX|directorStageList|directorStageBrief|one-line create/i] },
-  { sha: '2c7f963', keys: [/addBibleCharacter|character-library|character library|bible character|reference asset ids/i] },
-  { sha: '61464fd', keys: [/Motion preset library|MOTION_PRESETS|travel transitions|canvas_list_presets|canvas_apply_preset|33 camera/i] },
-  { sha: '5c58ba2', keys: [/Video preflight|preflight|productionPrice|reference caps|bible character refs|per-second price/i] },
-  { sha: '99953f2', keys: [/Canvas refs|AutoLink|@name@|selected image nodes|wire them automatically/i] },
-  { sha: '183badc', keys: [/First frame|first-frame|Long video|long-video|storyboard segments|last-frame/i] },
-  { sha: '10eb89a', keys: [/Agent asset import|canvas_import_asset|canvas_list_assets|assetId|find-and-mount/i] },
-  { sha: '99e101c', keys: [/Audio nodes|final-cut audio tracks|audio node|\bBGM\b|composeFinalCut/i] },
-  { sha: '08be232', keys: [/Batch run console|batch run|batch queue|estimated cost|concurrency/i] },
-  { sha: 'ee3d43d', keys: [/run token|closing and reopening|re-consume|old worker/i] },
-  { sha: 'dab09cf', keys: [/Reference-video shot breakdown|text model|image input|empty storyboard/i] },
-  { sha: '7eb5bba', keys: [/Cross-project character library|Characters tab|global storage|official templates|@name@/i] },
-  { sha: 'f1a64c8', keys: [/Deterministic image tools|IMAGE_TOOL_CAPS|cutout|outpaint|multi-angle/i] },
-  { sha: '83c893e', keys: [/Workflow toolbox|workflow snapshot|asset slots|placeholders|remapping assets/i] },
-  { sha: '36a5df2', keys: [/Asset library DAM|tags and a folder|ZIP|UTF-8 names|500 MB/i] },
-  { sha: 'fe89242', keys: [/Host-agnostic core contract|apply\(ctx\)|minimal ctx|multi-host-adapters|standalone canvas server/i] },
-  { sha: '5d37199', keys: [/merged_into|mergedInto|merge duplicates|references move|undo|source and date-range/i] },
-  { sha: 'f195a40', keys: [/canvas\.db schema|tags, folder and mergedInto|round-trips/i] },
-  { sha: '5f35338', keys: [/3D-BOX entry|single 3D-BOX entry|duplicate one-line build bar|Save to character library|re-group/i] },
-  { sha: 'c5b3a97', keys: [/3D-BOX now plans|configured LLM|craft\/3dbox|legacy single-file|poseAnim/i] },
-  { sha: '78e99bd', keys: [/briefVersion|multiStage|capability markers|restart hint/i] },
-  { sha: '71a5fa5', keys: [/stage id|3D-BOX now plans|craft\/3dbox/i] },
-  { sha: 'ba520fe', keys: [/3D-BOX now plans|configured LLM|poseAnim|AI previz/i] },
-  { sha: 'b451579', keys: [/3D-BOX local asset composition|local GLB assets|models\[\]|3D-to-video|reference frame/i] },
-  { sha: '7f0df82', keys: [/Audio generation node|lk888|Doubao TTS|is_final|audio\/speech/i] },
-  { sha: '1436944', keys: [/no separate vision-model|multimodal model|current text model|vision-model setting/i] },
-  { sha: 'aead956', keys: [/3D-BOX local asset composition|local GLB assets|models\[\]|No external 3D generation API/i] },
-  { sha: '1efeb68', keys: [/parametric compound props|props\[\]\.parts|per-colour batching|spec round-trips/i] },
-  { sha: '497bb8a', keys: [/Parts can repeat|array|mirror|scatter|deterministic seed/i] },
-  { sha: 'da10fd4', keys: [/bone attachments|local GLB import\/export|encodeDirectorGlb|GLB 2\.0/i] },
-  { sha: 'ae5099c', keys: [/prop paths survive|attachment polish|symmetry \+ GLB clip switcher|drivable car/i] },
-  { sha: 'c092d1d', keys: [/full-GLB export|model thumbnails|skeleton|inverse bind/i] },
-  { sha: '37f2049', keys: [/Production console|per-scene checkboxes|set_price|unit price/i] },
   { sha: 'd3e6b48', keys: [/actor spec|actor-spec|facial-morph|export-to-character/i] },
 ];
 for (const c of COVERAGE) {
