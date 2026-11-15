@@ -153,6 +153,7 @@ const COVERAGE = [
   { sha: 'ae5099c', keys: [/prop paths survive|attachment polish|symmetry \+ GLB clip switcher|drivable car/i] },
   { sha: 'c092d1d', keys: [/full-GLB export|model thumbnails|skeleton|inverse bind/i] },
   { sha: '37f2049', keys: [/Production console|per-scene checkboxes|set_price|unit price/i] },
+  { sha: 'd3e6b48', keys: [/actor spec|actor-spec|facial-morph|export-to-character/i] },
 ];
 for (const c of COVERAGE) {
   ok(c.keys.some((re) => re.test(coverageText)), '未发版提交 ' + c.sha + ' 在 CHANGELOG（Unreleased 或最新已发布段）里找不到对应记录（补记不全）');

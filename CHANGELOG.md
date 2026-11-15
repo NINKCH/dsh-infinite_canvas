@@ -6,6 +6,19 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+### Added
+- **AI actors: a parametric actor spec as the data backbone of the character
+  library.** A new root module `actor-spec.js` defines the actor schema —
+  body (aligned with the engine's 12 preset body types and shape params),
+  skin tone, six facial-morph parameters (face width, cheekbone, nose
+  bridge, eye spacing, brow bone, jaw line), hair, outfit (top/bottom/dress/
+  shoes + colorway) and bone-attached accessories. Everything an LLM might
+  invent is normalized back to the catalog (unknown ids fall back to
+  defaults, numbers clamp to ranges, at most 12 styles and 6 accessories),
+  so a bad spec can never render as a mystery box. It also carries the
+  three export-to-character image templates (2D anime / 3D model /
+  photorealistic live-action) used when casting an actor onto a role.
+
 ## [0.21.0] — 2026-11-15
 
 ### Added
