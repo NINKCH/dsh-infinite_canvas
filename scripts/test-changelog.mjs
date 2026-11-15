@@ -125,6 +125,8 @@ const COVERAGE = [
   { sha: '030626a', keys: [/actor-building pipeline|canvas_actor_draft|canvas_actor_save|100% agent/i] },
   { sha: 'bd9a7a1', keys: [/export to character in three styles|style-anchored|three styles/i] },
   { sha: '4379d06', keys: [/wardrobe|canvas_actor_style|style variants|styles section/i] },
+  { sha: '458313e', keys: [/scene script sandbox|stage API|compiles to stage spec/i] },
+  { sha: '5350236', keys: [/game-style scene code|action=script|canvas_director_stage/i] },
 ];
 for (const c of COVERAGE) {
   ok(c.keys.some((re) => re.test(coverageText)), '未发版提交 ' + c.sha + ' 在 CHANGELOG（Unreleased 或最新已发布段）里找不到对应记录（补记不全）');
