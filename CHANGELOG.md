@@ -7,6 +7,14 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: the wardrobe — style variants per actor.** A new
+  `canvas_actor_style` tool manages the style library of a stored actor
+  (add with an override spec, rename, remove, apply) with a hard cap of 12
+  styles; `apply` deep-merges the override (hair/outfit/accessories/color
+  way) onto the base spec and returns the merged result for preview or
+  save-as-new, so one actor can play costume changes across dramas without
+  duplicating the character. The subject editor gained a styles section
+  (rename/remove/add) for client-side actors, with matching i18n.
 - **AI actors: export to character in three styles — 2D anime / 3D model /
   photorealistic live-action.** Applying an actor to a canvas role now
   injects a style-anchored prompt template (the chosen style is remembered)
