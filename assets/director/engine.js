@@ -2440,6 +2440,102 @@ export function buildActorStage(actorSpec, opts) {
   return scene;
 }
 
+// ============================================================
+// 场景脚本（0.22 预演创建升级）：模型写"游戏式"代码 → 受限 API 收集 → 编译回 stage spec。
+//   - 沙箱：new Function 只注入 stage/Math/JSON；长度上限 64KB；无界循环模式直接拒绝
+//     （真正的超时打断需要 Worker，v1 用模式黑名单 + 有界 API 保证有限时间——如实记录）。
+//   - 白名单：assetId 必须已注册（gltfAssetIds），未知回退 xbot / 移除并告警（与 edit 白名单同语义）。
+//   - 产物 spec 再走 buildStageFromSpec 编译校验；同 src 同 seed 逐字节确定。
+// ============================================================
+export function runSceneScript(src, opts) {
+  const o = opts || {};
+  const errors = [];
+  const warnings = [];
+  const source = String(src || '');
+  if (source.length > 65536) return { ok: false, errors: ['脚本超过 64KB 上限（当前 ' + source.length + ' 字符）'], warnings };
+  if (/while\s*\(\s*(true|1)\s*\)|for\s*\(\s*;;\s*\)|do\s*\{[\s\S]*\}\s*while\s*\(\s*(true|1)\s*\)/.test(source)) {
+    return { ok: false, errors: ['脚本包含无界循环（while(true)/for(;;)）——预演脚本必须有限'] , warnings };
+  }
+  // 标识符黑名单（剥注释后扫描）：new Function 会继承全局作用域，网络/DOM/进程面必须显式封死
+  const codeOnly = source.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const forbidden = codeOnly.match(/\b(fetch|XMLHttpRequest|document|window|globalThis|self|top|parent|eval|Function|require|process|import|importScripts|localStorage|indexedDB|WebSocket|Worker|URL)\b/g);
+  if (forbidden) {
+    return { ok: false, errors: ['脚本包含禁用标识符：' + [...new Set(forbidden)].join(', ') + '（沙箱只开放 stage API）'], warnings };
+  }
+  const seed = { value: Number(o.seed) >= 1 ? Math.floor(Number(o.seed)) : 1 };
+  const dur = { value: Number(o.duration) > 0 ? Math.min(180, Number(o.duration)) : 8 };
+  const clampDur = (v) => (Number(v) > 0 ? Math.min(180, Number(v)) : dur.value);
+  const chars = [];
+  const props = [];
+  const cams = [];
+  const api = {
+    character(id, conf) {
+      const cid = String(id || '');
+      if (!cid) { errors.push('character: 缺 id'); return api; }
+      const c = conf && typeof conf === 'object' ? conf : {};
+      chars.push({ id: cid, pos: c.pos && typeof c.pos === 'object' ? c.pos : { x: 0, z: 0 }, rotY: Number(c.rotY) || 0, assetId: c.assetId ? String(c.assetId) : 'xbot', color: c.color ? String(c.color) : undefined, clip: c.clip ? String(c.clip) : 'idle' });
+      return api;
+    },
+    move(id, path, mv) {
+      const c = chars.find((x) => x.id === String(id));
+      if (!c) { errors.push('move: 未知角色 ' + id); return api; }
+      if (Array.isArray(path) && path.length >= 2) {
+        c.path = path.map((p) => ({ x: Number(p && p.x) || 0, z: Number(p && p.z) || 0 }));
+        c.pathMode = mv && mv.mode === 'linear' ? 'linear' : 'curve';
+        if (mv && mv.face === false) c.pathFace = false;
+      } else if (Array.isArray(mv && mv.keys) && mv.keys.length) {
+        c.keys = mv.keys.filter((k) => k && Number(k.t) >= 0).map((k) => ({ t: Number(k.t), x: Number(k.x) || 0, z: Number(k.z) || 0, rotY: Number(k.rotY) || 0 }));
+      } else {
+        errors.push('move: 需要 ≥2 个路径点或 keys');
+      }
+      return api;
+    },
+    prop(id, conf) {
+      const pid = String(id || '');
+      if (!pid) { errors.push('prop: 缺 id'); return api; }
+      const p = conf && typeof conf === 'object' ? conf : {};
+      props.push({ id: pid, assetId: p.assetId ? String(p.assetId) : undefined, pos: p.pos && typeof p.pos === 'object' ? p.pos : { x: 0, z: 0 }, rotY: Number(p.rotY) || 0, s: Number(p.s) > 0 ? Number(p.s) : undefined, h: Number(p.h) > 0 ? Number(p.h) : undefined });
+      return api;
+    },
+    camera(cut) {
+      if (!cut || typeof cut !== 'object') { errors.push('camera: 缺机位对象'); return api; }
+      cams.push({
+        id: String(cut.id || 'cam' + (cams.length + 1)),
+        pos: cut.pos && typeof cut.pos === 'object' ? cut.pos : { x: 0, y: 1.9, z: 5.2 },
+        target: cut.target && typeof cut.target === 'object' ? cut.target : { x: 0, y: 1, z: 0 },
+        fov: Number(cut.fov) > 0 ? Number(cut.fov) : 44,
+      });
+      return api;
+    },
+    duration(s) { dur.value = clampDur(s); return api; },
+    seed(n) { seed.value = Number(n) >= 1 ? Math.floor(Number(n)) : seed.value; return api; },
+  };
+  try {
+    const fn = new Function('stage', 'Math', 'JSON', '"use strict";\n' + source);
+    fn(api, Math, JSON);
+  } catch (e) {
+    return { ok: false, errors: ['脚本执行失败：' + String((e && e.message) || e)], warnings };
+  }
+  // 白名单：assetId 必须已注册
+  const known = new Set(gltfAssetIds());
+  for (const c of chars) {
+    if (c.assetId && !known.has(c.assetId)) { warnings.push('角色 ' + c.id + ' 的 assetId "' + c.assetId + '" 未注册，已回退 xbot'); c.assetId = 'xbot'; }
+  }
+  const keptProps = [];
+  for (const p of props) {
+    if (p.assetId && !known.has(p.assetId)) { warnings.push('道具 ' + p.id + ' 的 assetId "' + p.assetId + '" 未注册，已移除'); continue; }
+    keptProps.push(p);
+  }
+  const spec = { characters: chars, props: keptProps, duration: dur.value };
+  if (cams.length) spec.cameras = cams;
+  try {
+    buildStageFromSpec(spec);
+  } catch (e) {
+    return { ok: false, errors: ['spec 编译失败：' + String((e && e.message) || e)], warnings };
+  }
+  return { ok: true, spec, seed: seed.value, errors, warnings };
+}
+
 /** 欧拉角（XYZ）→ 四元数 [x,y,z,w] */
 function eulerToQuat(rx, ry, rz) {
   const hx = rx * 0.5, hy = ry * 0.5, hz = rz * 0.5;
