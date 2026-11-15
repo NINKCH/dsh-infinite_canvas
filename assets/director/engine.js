@@ -1960,6 +1960,146 @@ function applyBodyShape(asset, pos, shape) {
   }
 }
 
+// ============================================================
+// AI 演员外观层（0.22 开发线）：材质分区槽 + 程序化贴图（确定性像素）
+//   纪律：本模块零依赖——actorSpec 的 schema 权威在根 actor-spec.js（UI/工具侧），
+//   这里只做宽容归一（非法色回退默认+告警），与仓库"同算法移植+测试互钉"模式一致。
+//   模型包无 UV、着色器无 diffuse 采样：第一版"质感" = 分槽配色（贴图像素作为
+//   seed 微扰 tint 源）+ 每槽粗糙度；渲染集成 = ob.actorSlots 按槽拆 drawDynamic。
+// ============================================================
+const ACTOR_SLOT = { SKIN: 0, HAIR: 1, TOP: 2, BOTTOM: 3, SHOES: 4 };
+const ACTOR_SLOT_ROUGHNESS = { 0: 0.55, 1: 0.45, 2: 0.62, 3: 0.72, 4: 0.5 };
+const ACTOR_SLOT_DEFAULT_COLOR = { 0: '#c8956c', 1: '#2b2118', 2: '#3a4a5a', 3: '#22262b', 4: '#d8d4c8' };
+const ACTOR_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+/** 骨骼名 → 槽号（含 mixamorig: 前缀容错；-1 = 不归属任何槽，如 IK/辅助骨） */
+function actorSlotOfBoneName(raw, nameNorm) {
+  const n = nameNorm ? String(nameNorm(raw || '')) : String(raw || '').replace(/^mixamorig[:_]?/i, '').replace(/_/g, '').toLowerCase();
+  if (!n) return -1;
+  if (/head|neck|eye|hand|thumb|index|middle|ring|pinky/.test(n)) return ACTOR_SLOT.SKIN;
+  if (/foot|toe/.test(n)) return ACTOR_SLOT.SHOES;
+  if (/hips|upleg|leg|knee/.test(n)) return ACTOR_SLOT.BOTTOM;
+  if (/spine|shoulder|arm|chest/.test(n)) return ACTOR_SLOT.TOP;
+  return -1;
+}
+
+/** 每顶点槽号（主导骨骼 = 最大权重骨骼；无名可归时回退上装槽） */
+export function partitionSlots(asset, nameNorm) {
+  const nv = asset && asset.positions ? asset.positions.length / 3 : 0;
+  const out = new Uint8Array(nv);
+  if (!nv || !asset.joints || !asset.weights || !asset.bones) return out;
+  const nb = asset.bones.length;
+  const boneSlot = new Int8Array(nb);
+  for (let b = 0; b < nb; b++) boneSlot[b] = actorSlotOfBoneName(asset.bones[b] && asset.bones[b].name, nameNorm);
+  const wPerV = Math.max(1, Math.floor(asset.weights.length / nv));
+  for (let v = 0; v < nv; v++) {
+    let bestSlot = -1, bestW = -1;
+    for (let k = 0; k < wPerV; k++) {
+      const j = asset.joints[v * wPerV + k];
+      if (j < 0 || j >= nb) continue;
+      const s = boneSlot[j];
+      const w = asset.weights[v * wPerV + k];
+      if (s >= 0 && w > bestW) { bestW = w; bestSlot = s; }
+    }
+    out[v] = bestSlot >= 0 ? bestSlot : ACTOR_SLOT.TOP;
+  }
+  return out;
+}
+
+/** 槽索引数组：三角形按三顶点槽号多数归属（平票取首顶点），多重集守恒不拆分 */
+export function slotIndexArrays(asset, slotOf) {
+  const idx = asset && asset.indices ? asset.indices : [];
+  const out = [[], [], [], [], []];
+  for (let t = 0; t + 2 < idx.length; t += 3) {
+    const a = slotOf[idx[t]], b = slotOf[idx[t + 1]], c = slotOf[idx[t + 2]];
+    let s = a;
+    if (b === c && b !== a) s = b;
+    if (s < 0 || s > 4) s = ACTOR_SLOT.TOP;
+    out[s].push(idx[t], idx[t + 1], idx[t + 2]);
+  }
+  return out.map((arr) => (arr.length ? new Uint16Array(arr) : null));
+}
+
+/** 确定性 PRNG（mulberry32）：同 seed 同像素序列 */
+function mulberry32(seed) {
+  let a = seed | 0;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 程序化贴图（纯像素，无 canvas 依赖）：skin=细噪 / fabric=织纹 / hair=发丝走向；同 seed 逐字节一致 */
+export function makeProceduralTexture(kind, seed, color) {
+  const size = 64;
+  const rgb = directorHexToRgb(color);
+  const rnd = mulberry32(((Math.floor(Number(seed) || 1) * 2654435761) % 2147483647) || 1);
+  const amp = kind === 'skin' ? 10 : kind === 'hair' ? 20 : kind === 'fabric' ? 14 : 12;
+  const px = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let d = (rnd() - 0.5) * 2 * amp;
+      if (kind === 'fabric') d += Math.sin((x + y) * 1.7) * 3;
+      else if (kind === 'hair') d += Math.sin(x * 2.3 + y * 0.4) * 5;
+      const i = (y * size + x) * 4;
+      px[i] = Math.max(0, Math.min(255, Math.round(rgb[0] * 255 + d)));
+      px[i + 1] = Math.max(0, Math.min(255, Math.round(rgb[1] * 255 + d)));
+      px[i + 2] = Math.max(0, Math.min(255, Math.round(rgb[2] * 255 + d)));
+      px[i + 3] = 255;
+    }
+  }
+  return { size, pixels: px };
+}
+
+/** 贴图均值 tint：对基色施加 ±小幅偏移（seed 决定），输出 hex */
+function actorTintFromPixels(hex, pixels) {
+  const rgb = directorHexToRgb(hex);
+  let r = 0, g = 0, b = 0, n = 0;
+  const stride = Math.max(4, Math.floor(pixels.length / 4 / 48));
+  for (let p = 0; p + 3 < pixels.length; p += stride * 4) { r += pixels[p]; g += pixels[p + 1]; b += pixels[p + 2]; n++; }
+  if (!n) return hex;
+  const k = 0.5;
+  const to = (v) => Math.max(0, Math.min(1, v));
+  const h = (v) => ('0' + Math.round(to(v) * 255).toString(16)).slice(-2);
+  return '#' + h(to(rgb[0] + ((r / n) / 255 - rgb[0]) * k)) + h(to(rgb[1] + ((g / n) / 255 - rgb[1]) * k)) + h(to(rgb[2] + ((b / n) / 255 - rgb[2]) * k));
+}
+
+/**
+ * 应用演员外观：spec（容忍非法值）→ 槽外观 [{slot,color,roughness,indices}] + warnings。
+ * 非法颜色回退默认并记告警；皮肤槽用 skin.seed 驱动贴图微扰，服装槽用 seed+11/22/33。
+ */
+export function applyActorAppearance(asset, spec) {
+  const warnings = [];
+  const s = spec && typeof spec === 'object' ? spec : {};
+  const pickHex = (v, fallback, label) => {
+    if (v === undefined || v === null || v === '') return fallback;
+    if (typeof v === 'string' && ACTOR_HEX_RE.test(v.trim())) return v.trim().toLowerCase();
+    warnings.push(label + '非法，已回退默认');
+    return fallback;
+  };
+  const skinTone = pickHex(s.skin && s.skin.tone, ACTOR_SLOT_DEFAULT_COLOR[0], '肤色');
+  const hairC = pickHex(s.hair && s.hair.color, ACTOR_SLOT_DEFAULT_COLOR[1], '发色');
+  const cw = (s.outfit && typeof s.outfit === 'object' && s.outfit.colorway) || {};
+  const topC = pickHex(cw.top, ACTOR_SLOT_DEFAULT_COLOR[2], '上装配色');
+  const botC = pickHex(cw.bottom, ACTOR_SLOT_DEFAULT_COLOR[3], '下装配色');
+  const shoeC = pickHex(cw.shoes, ACTOR_SLOT_DEFAULT_COLOR[4], '鞋配色');
+  const seed = Number(s.skin && s.skin.seed) >= 1 ? Math.floor(Number(s.skin.seed)) : 1;
+  const idx = slotIndexArrays(asset, partitionSlots(asset));
+  const slots = [];
+  const push = (slot, color, kind, sd) => {
+    if (!idx[slot] || !idx[slot].length) return; // 基础网格无该槽几何（如发型）时自动跳过
+    slots.push({ slot, color: actorTintFromPixels(color, makeProceduralTexture(kind, sd, color).pixels), roughness: ACTOR_SLOT_ROUGHNESS[slot], indices: idx[slot] });
+  };
+  push(ACTOR_SLOT.SKIN, skinTone, 'skin', seed);
+  push(ACTOR_SLOT.TOP, topC, 'fabric', seed + 11);
+  push(ACTOR_SLOT.BOTTOM, botC, 'fabric', seed + 22);
+  push(ACTOR_SLOT.SHOES, shoeC, 'fabric', seed + 33);
+  push(ACTOR_SLOT.HAIR, hairC, 'hair', seed + 44);
+  return { slots, warnings };
+}
+
 /** 欧拉角（XYZ）→ 四元数 [x,y,z,w] */
 function eulerToQuat(rx, ry, rz) {
   const hx = rx * 0.5, hy = ry * 0.5, hz = rz * 0.5;
@@ -3265,6 +3405,15 @@ export function buildStageFromSpec(spec) {
     const pose = poseOf(c.pose);
     if (pose) ob.poseId = pose;
     if (c.material && typeof c.material === 'object') ob.material = { ...c.material };
+    // AI 演员外观（0.22）：characters[].actor → 分槽配色（贴图 seed 微扰+粗糙度）；非法值回退+告警
+    if (c.actor && typeof c.actor === 'object') {
+      const actorAsset = gltfAssetOf(ob.assetId);
+      const app = actorAsset ? applyActorAppearance(actorAsset, c.actor) : null;
+      if (app && app.slots && app.slots.length) {
+        ob.actorSlots = app.slots;
+        if (app.warnings && app.warnings.length) ob.actorWarnings = app.warnings;
+      }
+    }
     if (c.skinning && /^(lbs|dqs|auto)$/i.test(String(c.skinning))) ob.skinning = String(c.skinning).toLowerCase();
     if (Array.isArray(c.ik) && c.ik.length) {
       ob.ik = c.ik.filter((x) => x && Array.isArray(x.chain) && x.chain.length >= 3 && x.target)
@@ -6794,6 +6943,30 @@ export function createDirectorGlRenderer(canvas) {
             if (locSkin && locSkin.uMetallic) gl.uniform1f(locSkin.uMetallic, mat && mat.metallic !== undefined ? Number(mat.metallic) : 0);
             if (locSkin && locSkin.uSpecular) gl.uniform1f(locSkin.uSpecular, mat && mat.specular !== undefined ? Number(mat.specular) : 0.5);
             const cc3 = directorHexToRgb(ob.color || mannequinColorOf(ob.typeId) || CLAY);
+            // AI 演员外观（0.22）：ob.actorSlots 非空时按槽拆绘制（每槽自己的颜色/粗糙度/索引）
+            const actorSlots = Array.isArray(ob.actorSlots) ? ob.actorSlots : null;
+            if (actorSlots && actorSlots.length) {
+              const isSel = !!(o.selectedId && ob.id === o.selectedId);
+              let drawnAny = false;
+              for (const st of actorSlots) {
+                if (!st || !st.indices || !st.indices.length) continue;
+                const sr = Number(st.roughness);
+                if (loc.uRoughness) gl.uniform1f(loc.uRoughness, Number.isFinite(sr) ? sr : 0.6);
+                if (loc.uMetallic) gl.uniform1f(loc.uMetallic, 0);
+                if (loc.uSpecular) gl.uniform1f(loc.uSpecular, 0.5);
+                if (locSkin && locSkin.uRoughness) gl.uniform1f(locSkin.uRoughness, Number.isFinite(sr) ? sr : 0.6);
+                if (locSkin && locSkin.uMetallic) gl.uniform1f(locSkin.uMetallic, 0);
+                if (locSkin && locSkin.uSpecular) gl.uniform1f(locSkin.uSpecular, 0.5);
+                const ccS = directorHexToRgb(st.color || ob.color || mannequinColorOf(ob.typeId) || CLAY);
+                if (drawDynamic(sk.pos, sk.nrm, st.indices, model, ccS, isSel, viewProj, lightPack, Number(env.exposure) || 1)) drawnAny = true;
+              }
+              if (drawnAny) {
+                stats.faces += asset.tris;
+                stats.tris += asset.tris;
+                stats.drawn++;
+              }
+              return;
+            }
             if (drawDynamic(sk.pos, sk.nrm, asset.indices, model, cc3, !!(o.selectedId && ob.id === o.selectedId), viewProj, lightPack, Number(env.exposure) || 1)) {
               stats.faces += asset.tris;
               stats.tris += asset.tris;
