@@ -7,6 +7,14 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: six facial-morph parameters.** Face width, cheekbone, nose
+  bridge, eye spacing, brow bone and jaw line deform the head region of the
+  skinned human (dominant-bone detection, pose-space bounds so it adapts to
+  any animation, gaussian height bands, amplitude scaled by body height).
+  All-zero or missing params are a byte-exact no-op, unknown keys are
+  dropped, and values are clamped to ±1; the face rides every skinning
+  path (WebGL and thumbnail/preview) with its own skinned-mesh cache key so
+  two actors never share a stale mesh.
 - **AI actors: engine-side appearance layer — per-slot materials and
   deterministic procedural textures.** The skinned human mesh is partitioned
   by dominant bone into five material slots (skin / hair / top / bottom /
