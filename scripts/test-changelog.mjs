@@ -181,6 +181,8 @@ if (cntAll && Number(cntAll) > 0) {
   // 文件面由 isChoreFileAllowed 双重兜底：subject 骗过、文件面也骗不过。
   const CHORE_SUBJECTS = [
     'docs(IC-07)',
+    'docs(actor)',
+    'docs(3dbox)',
     'chore(test)',
     'test(IC-07)',
     'fix(OBS-1)',
