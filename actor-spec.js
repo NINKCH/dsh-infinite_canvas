@@ -1,0 +1,201 @@
+/**
+ * @ninkch/dsh-infinite-canvas —— AI 演员 spec（参数化外观schema，0.22 开发线）
+ *
+ * AI 演员 = 着色写实向 3D 人（游戏演员模级别）。本模块是演员的数据底座：
+ *   - actorSpec：体型（对齐 assets/director/engine.js 的 12 体型预设 + BODY_SHAPE_OF 参数域）
+ *     + 肤色 + 五官形变参数 + 发型 + 服装（上装/下装/连衣裙/鞋 + 配色）+ 配饰（骨骼挂点）
+ *   - 造型库：subject.styles[] = {id,name,specOverride}，同一演员换造型拍不同剧
+ *   - 三风格出图模板：导出到角色时的 2D动画 / 3D建模 / 真人写实 prompt 模板（出片真实感
+ *     由图像管线负责；3D 演员本体只保证一致性与预演）
+ *
+ * 纪律：本模块零依赖、纯函数；未知部件 id 一律回退默认（AI 编造不得渲染成神秘盒子）；
+ * 数值一律 clamp 到参数域；上限截断（styles ≤12 / accessories ≤6）。
+ */
+
+/** 五官形变参数域（engine 侧 FACE_MORPHS 按同名键消费；-1..1，0=不动） */
+export const ACTOR_FACE_PARAMS = {
+  faceWidth: { min: -1, max: 1, def: 0 },   // 脸宽
+  cheekbone: { min: -1, max: 1, def: 0 },   // 颧骨
+  noseBridge: { min: -1, max: 1, def: 0 },  // 鼻梁
+  eyeSpacing: { min: -1, max: 1, def: 0 },  // 眼距
+  browBone: { min: -1, max: 1, def: 0 },    // 眉骨
+  jawLine: { min: -1, max: 1, def: 0 },     // 下颌
+};
+
+/** 体型预设 id（与 engine.js ACTOR_PRESETS 一一对应；此处只存 id，防跨模块耦合） */
+export const ACTOR_PRESET_IDS = [
+  'male_standard', 'female_standard', 'male_teen', 'female_teen',
+  'male_child', 'female_child', 'male_slim', 'female_slim',
+  'male_muscular', 'female_muscular', 'male_plump', 'female_plump',
+];
+
+/** 发型/服装部件 id 目录（engine 侧 Task A3 的程序化部件构建器按这些 id 提供） */
+export const HAIR_IDS = ['short', 'bob', 'long', 'ponytail', 'bun', 'curly', 'undercut', 'medium'];
+export const TOP_IDS = ['tee', 'shirt', 'jacket', 'blouse', 'coat'];
+export const BOTTOM_IDS = ['pants', 'shorts', 'skirt', 'jeans'];
+export const DRESS_IDS = ['dress_a', 'dress_b', 'dress_qipao'];
+export const SHOES_IDS = ['sneakers', 'heels', 'boots'];
+
+/** 体型微调参数域（包住 BODY_SHAPE_OF 各预设观测值的宽容域） */
+const BODY_SHAPE_DOMAIN = {
+  bust: [0, 1.2], belly: [-0.1, 0.8], muscle: [0, 1], shoulder: [0.7, 1.4],
+  hip: [0.7, 1.5], waist: [0.5, 1.5], chestFlat: [0, 0.2], head: [0.8, 1.5],
+};
+
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+/** 默认演员 spec（部件 id 与 A3 目录一一对应） */
+export const EMPTY_ACTOR_SPEC = {
+  body: { preset: 'female_standard', shape: {} },
+  skin: { tone: '#c8956c', seed: 1 },
+  face: {},
+  hair: { style: 'short', color: '#2b2118' },
+  outfit: {
+    top: 'tee', bottom: 'pants', shoes: 'sneakers',
+    colorway: { top: '#3a4a5a', bottom: '#22262b', shoes: '#d8d4c8' },
+  },
+  accessories: [],
+};
+
+const HAIR_ZH = { short: '短发', bob: '波波头', long: '长发', ponytail: '马尾', bun: '盘发', curly: '卷发', undercut: '铲青', medium: '中发' };
+const TOP_ZH = { tee: 'T恤', shirt: '衬衫', jacket: '夹克', blouse: '罩衫', coat: '大衣' };
+const BOTTOM_ZH = { pants: '长裤', shorts: '短裤', skirt: '半裙', jeans: '牛仔裤' };
+const DRESS_ZH = { dress_a: '连衣裙', dress_b: '长裙', dress_qipao: '旗袍' };
+const SHOES_ZH = { sneakers: '运动鞋', heels: '高跟鞋', boots: '靴子' };
+const PRESET_ZH = {
+  male_standard: '男性·标准', female_standard: '女性·标准', male_teen: '少年', female_teen: '少女',
+  male_child: '男童', female_child: '女童', male_slim: '男性·瘦削', female_slim: '女性·纤瘦',
+  male_muscular: '硬汉', female_muscular: '女性·健美', male_plump: '男性·丰腴', female_plump: '女性·丰腴',
+};
+
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const clamp = (v, lo, hi) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : lo);
+const hexOr = (v, fallback) => (typeof v === 'string' && HEX_RE.test(v.trim()) ? v.trim().toLowerCase() : fallback);
+
+/** 结构级校验（归一化之前的守门：类型错了直接拒，数值问题交给 normalize） */
+export function validateActorSpec(spec) {
+  const errors = [];
+  if (!isObj(spec)) { errors.push('spec 必须是对象'); return { ok: false, errors }; }
+  for (const k of ['body', 'hair', 'outfit']) {
+    if (!isObj(spec[k])) errors.push('spec.' + k + ' 必须是对象');
+  }
+  for (const k of ['skin', 'face']) {
+    if (spec[k] !== undefined && !isObj(spec[k])) errors.push('spec.' + k + ' 必须是对象');
+  }
+  if (spec.accessories !== undefined && !Array.isArray(spec.accessories)) errors.push('spec.accessories 必须是数组');
+  if (spec.styles !== undefined && !Array.isArray(spec.styles)) errors.push('spec.styles 必须是数组');
+  return errors.length ? { ok: false, errors } : { ok: true, spec };
+}
+
+const clampFace = (face) => {
+  const out = {};
+  for (const k of Object.keys(ACTOR_FACE_PARAMS)) {
+    if (face && face[k] !== undefined) out[k] = clamp(face[k], -1, 1);
+  }
+  return out;
+};
+
+const normColorway = (cw, fallback) => ({
+  top: hexOr(cw && cw.top, fallback.top),
+  bottom: hexOr(cw && cw.bottom, fallback.bottom),
+  shoes: hexOr(cw && cw.shoes, fallback.shoes),
+});
+
+/** 配饰：{partId, attach:{to,bone,offset,rotY,scale}}——attach 结构对齐 engine attach 挂点（缺省挂 Head） */
+const normAccessory = (a, i) => {
+  const at = isObj(a.attach) ? a.attach : {};
+  const off = Array.isArray(at.offset) && at.offset.length === 3 && at.offset.every(Number.isFinite)
+    ? at.offset.map(Number) : [0, 0, 0];
+  return {
+    partId: String(a.partId || ('acc' + i)),
+    attach: {
+      to: typeof at.to === 'string' && at.to ? at.to : 'c1',
+      bone: typeof at.bone === 'string' && at.bone ? at.bone : 'Head',
+      offset: off,
+      rotY: Number.isFinite(+at.rotY) ? +at.rotY : 0,
+      scale: Number.isFinite(+at.scale) && +at.scale > 0 ? +at.scale : 1,
+    },
+  };
+};
+
+/** 造型条目：{id, name, specOverride}——specOverride 走同一 normalize（应用时只取 hair/outfit/accessories/colorway 浅覆盖） */
+const normStyle = (s, i) => ({
+  id: typeof s.id === 'string' && s.id ? s.id : ('style_' + (i + 1)),
+  name: typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 60) : ('造型' + (i + 1)),
+  specOverride: normalizeActorSpec(isObj(s.specOverride) ? s.specOverride : {}),
+});
+
+/** 归一化：未知 id 回退默认、数值 clamp、未知键丢弃、上限截断——AI 编造在这里被拦截 */
+export function normalizeActorSpec(spec) {
+  const d = JSON.parse(JSON.stringify(EMPTY_ACTOR_SPEC));
+  if (!isObj(spec)) return d;
+  // body
+  if (isObj(spec.body)) {
+    if (typeof spec.body.preset === 'string' && ACTOR_PRESET_IDS.includes(spec.body.preset)) d.body.preset = spec.body.preset;
+    if (isObj(spec.body.shape)) {
+      for (const k of Object.keys(BODY_SHAPE_DOMAIN)) {
+        if (spec.body.shape[k] !== undefined) {
+          const [lo, hi] = BODY_SHAPE_DOMAIN[k];
+          d.body.shape[k] = Math.round(clamp(spec.body.shape[k], lo, hi) * 1000) / 1000;
+        }
+      }
+    }
+  }
+  // skin
+  if (isObj(spec.skin)) {
+    d.skin.tone = hexOr(spec.skin.tone, d.skin.tone);
+    d.skin.seed = Number.isFinite(+spec.skin.seed) && +spec.skin.seed >= 1 ? Math.floor(+spec.skin.seed) : 1;
+  }
+  // face
+  if (isObj(spec.face)) d.face = clampFace(spec.face);
+  // hair
+  if (isObj(spec.hair)) {
+    if (HAIR_IDS.includes(spec.hair.style)) d.hair.style = spec.hair.style;
+    d.hair.color = hexOr(spec.hair.color, d.hair.color);
+  }
+  // outfit（dress 可选；给了 dress 时 bottom 保留但引擎侧渲染忽略 bottom）
+  if (isObj(spec.outfit)) {
+    if (TOP_IDS.includes(spec.outfit.top)) d.outfit.top = spec.outfit.top;
+    if (BOTTOM_IDS.includes(spec.outfit.bottom)) d.outfit.bottom = spec.outfit.bottom;
+    if (SHOES_IDS.includes(spec.outfit.shoes)) d.outfit.shoes = spec.outfit.shoes;
+    if (DRESS_IDS.includes(spec.outfit.dress)) d.outfit.dress = spec.outfit.dress;
+    d.outfit.colorway = normColorway(spec.outfit.colorway, d.outfit.colorway);
+  }
+  // accessories / styles（截断上限）
+  if (Array.isArray(spec.accessories)) d.accessories = spec.accessories.filter(isObj).slice(0, 6).map(normAccessory);
+  if (Array.isArray(spec.styles)) d.styles = spec.styles.filter(isObj).slice(0, 12).map(normStyle);
+  return d;
+}
+
+/** 导出到角色时的三风格出图模板（成片真实感由图像管线负责，模板只管风格锚定） */
+export const EXPORT_STYLE_PRESETS = {
+  anime2d: {
+    id: 'anime2d', labelZh: '2D 动画风格', labelEn: '2D Anime', anchor: '2D动画风格',
+    promptZh: '以 2D 动画风格呈现角色：{actorDesc}。赛璐璐上色、干净线稿、动画截图质感、全身立绘、高一致性。',
+    promptEn: 'Render the character in 2D anime style: {actorDesc}. Cel shading, clean lineart, anime screenshot quality, full-body, high consistency.',
+  },
+  model3d: {
+    id: 'model3d', labelZh: '3D 建模风格', labelEn: '3D Model', anchor: '3D建模风格',
+    promptZh: '以 3D 建模渲染风格呈现角色：{actorDesc}。PBR 材质、棚拍三点光、次时代游戏角色立绘质感、全身立绘。',
+    promptEn: 'Render the character in 3D model style: {actorDesc}. PBR materials, studio three-point lighting, AAA game character render, full-body.',
+  },
+  live: {
+    id: 'live', labelZh: '真人写实风格', labelEn: 'Live Action', anchor: '真人写实',
+    promptZh: '以真人写实风格呈现角色：{actorDesc}。写实摄影质感、自然皮肤纹理、电影感打光、85mm 人像镜头、全身照。',
+    promptEn: 'Render the character in photorealistic live-action style: {actorDesc}. Photographic realism, natural skin texture, cinematic lighting, 85mm portrait, full-body.',
+  },
+};
+
+/** 中文一句话摘要（工具输出/日志用）：体型 + 发型 + 服装（dress 优先于 bottom） */
+export function describeActorSpec(spec) {
+  const n = normalizeActorSpec(spec);
+  const parts = [];
+  parts.push((PRESET_ZH[n.body.preset] || n.body.preset) + '体型');
+  if (n.face && Object.keys(n.face).length) parts.push('五官微调');
+  parts.push(HAIR_ZH[n.hair.style] || n.hair.style);
+  if (n.outfit.dress) parts.push(DRESS_ZH[n.outfit.dress] || n.outfit.dress);
+  else parts.push([TOP_ZH[n.outfit.top], BOTTOM_ZH[n.outfit.bottom]].filter(Boolean).join('+'));
+  parts.push(SHOES_ZH[n.outfit.shoes] || n.outfit.shoes);
+  if (n.accessories.length) parts.push(n.accessories.length + ' 件配饰');
+  return parts.join('，');
+}
