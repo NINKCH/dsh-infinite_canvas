@@ -7,6 +7,17 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: the AI actor-building pipeline is live — 100% agent-driven.**
+  `canvas_actor_draft` turns a one-line brief plus up to four reference
+  images (local files via `canvas_import_asset` or asset-library ids) into a
+  normalized actor spec through the configured multimodal model; invented
+  part ids fall back to the catalog and every correction is reported
+  honestly. `canvas_actor_save` persists the actor (name + validated spec +
+  up to 12 styles) into a cross-project host store, `canvas_actor_list`
+  reads it back, and `canvas_actor_render` pre-checks every spec edit.
+  Missing attachments or a non-visual setup fail loudly instead of silently
+  dropping reference images; the canvas-side three-view preview remains the
+  pixel source.
 - **AI actors: the character library is now "AI actor templates".** The
   cross-project library keeps its old shape (every existing subject works
   unchanged) but subjects may now carry an `actor` layer — a spec plus style
