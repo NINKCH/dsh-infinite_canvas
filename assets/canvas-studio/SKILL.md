@@ -42,6 +42,9 @@ brief → bible → assets → script → storyboard → shots_ready → generat
   → `canvas_actor_save`（存入 AI 演员库，name + actor.spec 必填，styles ≤12）
   → `canvas_actor_list`（列库拿 id）→ `canvas_actor_style`（造型库：add/rename/remove/apply，
   同一演员换装拍不同剧；apply 返回深合并 spec 不落库）。参考图来源：`canvas_import_asset`（本地/URL）或 `canvas_list_assets`。
+- **3D-BOX 场景脚本（0.22 起）**：`canvas_director_stage action=script` —— 像写游戏一样直接创建预演：
+  `stage.character/move/prop/camera/duration/seed`（限 64KB、禁无界循环与网络/DOM，同种子确定）；
+  编译产物仍是 spec（走白名单）。复杂走位/多角色时序/精确节奏用 script，一句话快速搭景用 brief。
 
 ## 零、自动创作与引导式工作坊（先判后做）
 

@@ -6305,6 +6305,8 @@ export function apply(ctx) {
               cameraMove: { type: 'string', description: '运镜预设 id（action=brief 或 action=camera 时用；见 action=presets 的 cameraMoves，如 push_in / arc_left / crane_up / dolly_zoom）' },
               prompt: { type: 'string', description: '自然语言运镜（action=camera 时用）：如「环绕香水瓶，低机位，最后推近 logo」；由用户已配置模型生成可编辑机位关键帧' },
               instruction: { type: 'string', description: '自然语言改景指令（action=edit 时用）：如「机位再低一点」「让角色 A 从左入画」「加一张桌子」；由用户已配置的模型改当前 spec，失败自动重试一次' },
+              script: { type: 'string', description: '场景脚本（action=script 时用）：像写游戏一样直接创建预演——stage.character/move/prop/camera/duration/seed；沙箱只开放 stage API（禁网络/DOM/无界循环，限 64KB），编译产物仍是 spec（走白名单）' },
+              seed: { type: 'number', description: '场景脚本随机种子（action=script 可选）：同脚本同种子逐字节确定' },
               duration: { type: 'number', description: '时长秒数（不传则从 brief 里抓「N秒」，否则用模板默认值）' },
               projectId: { type: 'string', description: '项目 id' },
               spec: { type: 'object', description: '场景规格（action=apply 时必填）' },
@@ -6392,6 +6394,18 @@ export function apply(ctx) {
               const r2 = await methods.directorStageLoad({ projectId: args.projectId });
               return { ok: !!r2.ok, projectId: String(args.projectId || ''), spec: r2.spec || undefined, text: r2.found ? '✅ 已读取导演台规格（savedAt=' + new Date(r2.savedAt || Date.now()).toISOString() + '）' : '（该项目还没有导演台规格）' };
             }
+            if (action === 'script') {
+              const script = String((args.script || '') || '');
+              if (!script.trim()) return { ok: false, text: '❌ action=script 需要 script（stage API 场景脚本，stage.character/move/prop/camera/duration）' };
+              const eng3 = await loadDirectorEngine();
+              if (!eng3 || typeof eng3.runSceneScript !== 'function') throw new Error('引擎缺 runSceneScript（重启 Harness 后重试）');
+              const rr = eng3.runSceneScript(script, { seed: args.seed, duration: args.duration });
+              if (!rr.ok) return { ok: false, errors: rr.errors, warnings: rr.warnings, text: '❌ 场景脚本未通过：\n' + rr.errors.map((x) => '· ' + x).join('\n') + (rr.warnings && rr.warnings.length ? '\n⚠ ' + rr.warnings.join('\n⚠ ') : '') };
+              const saved2 = await methods.directorStageSave({ projectId: args.projectId, spec: rr.spec });
+              if (!saved2.ok) throw new Error(saved2.error || '保存失败');
+              return { ok: true, spec: rr.spec, warnings: rr.warnings, text: '✅ 场景脚本已编译并写入舞台（' + (saved2.bytes || 0) + ' 字节；' + (rr.spec.characters || []).length + ' 角色 / ' + (rr.spec.props || []).length + ' 道具 / 时长 ' + (rr.spec.duration || 8) + 's）。刷新画布即可在 3D 导演台看到；⚠ ' + ((rr.warnings && rr.warnings.length) ? rr.warnings.join('；⚠ ') : '无告警') };
+            }
+
             if (!args || !args.spec || typeof args.spec !== 'object') throw new Error('action=apply 需要 spec 对象');
             const r3 = await methods.directorStageSave({ projectId: args.projectId, spec: args.spec });
             if (!r3.ok) throw new Error(r3.error || '保存失败');

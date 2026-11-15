@@ -4,6 +4,8 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import fs from 'node:fs';
+import os from 'node:os';
+import process from 'node:process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const E = await import(pathToFileURL(path.join(ROOT, 'assets/director/engine.js')).href);
@@ -100,6 +102,49 @@ stage.duration(10);
     stage.move('a', null, { keys: [{ t: 0, x: 0, z: 0 }, { t: 3, x: 2, z: 0, rotY: 90 }] });
   `, {});
   ok(r && r.ok === true && Array.isArray(r.spec.characters[0].keys) && r.spec.characters[0].keys.length === 2, 'keys 关键帧应进 spec');
+}
+
+// ---- 8) B2：canvas_director_stage action=script 端到端（工具层） ----
+{
+  const sandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ic-ds2-'));
+  fs.writeFileSync(path.join(sandboxRoot, 'config.json'), JSON.stringify({ dataRoot: sandboxRoot }));
+  process.env.DSH_IC_PROJECTS_DIR = path.join(sandboxRoot, 'projects');
+  process.env.DSH_IC_CONFIG_PATH = path.join(sandboxRoot, 'config.json');
+  const tools2 = [];
+  const ctx2 = {
+    effect(fn) { fn(); return () => {}; },
+    get(n) { return n === 'skills' ? { registerProvider: () => ({}) } : undefined; },
+    webServer: { register: () => () => {} },
+    tools: { register: (d) => { tools2.push(d); return () => {}; } },
+  };
+  const mod2 = await import(pathToFileURL(path.join(ROOT, 'index.js')).href);
+  mod2.apply(ctx2);
+  const ds = tools2.find((t) => t.name === 'canvas_director_stage');
+  ok(!!ds, '缺 canvas_director_stage');
+  if (ds) {
+    ok(ds.parameters && ds.parameters.properties && ds.parameters.properties.script, 'schema 缺 script 参数');
+    ok(ds.parameters.properties.seed, 'schema 缺 seed 参数');
+    // 正常脚本端到端：编译 + 保存
+    const pid = 'proj_script';
+    const good = await ds.execute({ action: 'script', projectId: pid, seed: 1, script: `
+stage.character('a', { pos: { x: 0, z: 0 }, clip: 'idle' });
+stage.character('b', { pos: { x: 2, z: 0 } });
+stage.move('b', [{ x: 2, z: 0 }, { x: 4, z: 2 }]);
+stage.duration(9);
+    ` }, {});
+    ok(good && good.ok === true && good.spec, 'script action 端到端应成功（实际：' + JSON.stringify(good && good.text).slice(0, 150) + '）');
+    ok(good && good.spec && good.spec.characters.length === 2 && good.spec.duration === 9, '保存的 spec 应含 2 角色与 duration=9');
+    ok(good && /已编译并写入舞台/.test(good.text || ''), '成功文案应含「已编译并写入舞台」');
+    // 坏脚本：结构化错误返回
+    const bad = await ds.execute({ action: 'script', projectId: pid, script: 'while (true) {}' }, {});
+    ok(bad && bad.ok === false && Array.isArray(bad.errors) && /无界循环/.test(bad.errors.join('')), '坏脚本应返回 ok:false + errors');
+    // 缺 script 参数
+    const missing = await ds.execute({ action: 'script', projectId: pid }, {});
+    ok(missing && missing.ok === false && /需要 script/.test(String(missing.text || missing.error || '')), '缺 script 应报错');
+    // help 文案提到 script
+    const h = await ds.execute({ action: 'help' }, {});
+    ok(h && h.ok === true, 'help 可用');
+  }
 }
 
 if (errs.length) {
