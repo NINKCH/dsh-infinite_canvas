@@ -1175,14 +1175,15 @@ function revealCanvasInRight() {
       'sizeLabel': '清晰度',
       'llmLabel': '文本模型（DeepSeek）',
       'llmHint': '剧本与分镜提示词使用 Harness 当前配置的模型生成，无需另配 Key。',
-      'subjTab': '角色库',
-      'subjTitle': '跨项目角色库',
-      'subjMine': '我的角色库',
+      'subjTab': 'AI演员',
+      'subjTitle': '跨项目 AI 演员库',
+      'subjMine': '我的演员',
       'subjSeries': '本系列',
-      'subjOfficial': '官方角色库',
+      'subjOfficial': 'AI演员模板',
+      'subjStylesN': 'AI 造型 ×{n}',
       'subjEmpty': '角色库还是空的：从「本系列」导入角色，或新建后生成设定图。',
       'subjNoMatch': '没有匹配的角色',
-      'subjNew': '新建角色',
+      'subjNew': '新建演员',
       'subjImport': '存入角色库',
       'subjImportAll': '全部导入（{n}）',
       'subjImportDone': '已导入 {n} 个角色',
@@ -2492,14 +2493,15 @@ function revealCanvasInRight() {
       'ratioLabel': 'Ratio',
       'sizeLabel': 'Quality',
       'llmLabel': 'Text model (DeepSeek)',
-      'subjTab': 'Characters',
-      'subjTitle': 'Cross-project character library',
-      'subjMine': 'My library',
+      'subjTab': 'AI Actors',
+      'subjTitle': 'Cross-project AI actor library',
+      'subjMine': 'My actors',
       'subjSeries': 'This series',
-      'subjOfficial': 'Official library',
+      'subjOfficial': 'AI actor templates',
+      'subjStylesN': 'Styles ×{n}',
       'subjEmpty': 'The library is empty: import from this series, or create a character and generate a sheet.',
       'subjNoMatch': 'No matching characters',
-      'subjNew': 'New character',
+      'subjNew': 'New actor',
       'subjImport': 'Save to library',
       'subjImportAll': 'Import all ({n})',
       'subjImportDone': 'Imported {n} characters',
@@ -4822,21 +4824,30 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
     const LS_SUBJECTS = 'dsh-ic:subjects';
     // 官方角色模板（无参考图）：给“角色造型室”一个可用起点，复制后生成设定图。
     const OFFICIAL_SUBJECTS = [
-      { id: 'off_linmo', nameZh: '林默', nameEn: 'Lin Mo', gender: 'male', age: 'youth', culture: 'asia', tagsZh: ['记者', '冷静', '悬疑'], tagsEn: ['reporter', 'calm', 'mystery'], descZh: '28 岁调查记者，克制冷静；深灰风衣、利落短发，左眉有一道旧疤，习惯把录音笔握在手心。', descEn: '28-year-old investigative reporter, restrained and calm; charcoal trench coat, short hair, an old scar over the left brow, always palming a recorder.' },
-      { id: 'off_mira', nameZh: '米拉', nameEn: 'Mira', gender: 'female', age: 'youth', culture: 'west', tagsZh: ['赏金猎人', '冷面', '动作'], tagsEn: ['bounty hunter', 'cold', 'action'], descZh: '30 岁赏金猎人，银白短发、黑色战术夹克，颈侧有细线纹身；动作干净，很少眨眼。', descEn: '30-year-old bounty hunter with silver-white short hair, a black tactical jacket and a fine-line neck tattoo; economical movement, rarely blinks.' },
-      { id: 'off_zhou', nameZh: '老周', nameEn: 'Old Zhou', gender: 'male', age: 'middle', culture: 'asia', tagsZh: ['修表匠', '温和', '市井'], tagsEn: ['watchmaker', 'gentle', 'street'], descZh: '55 岁修表匠，灰白胡茬、圆框眼镜、深蓝围裙；手指有细密老茧，说话慢，记得每个客人的表。', descEn: '55-year-old watchmaker with grey stubble, round glasses and a navy apron; callused fingers, slow speech, remembers every customer\'s watch.' },
-      { id: 'off_xiaoman', nameZh: '小满', nameEn: 'Xiaoman', gender: 'female', age: 'child', culture: 'asia', tagsZh: ['学徒', '好奇', '冒险'], tagsEn: ['apprentice', 'curious', 'adventure'], descZh: '12 岁学徒，双马尾、黄色雨衣，抱着一本翻烂的旧地图；遇到新鲜事先蹲下看，再回头喊人。', descEn: '12-year-old apprentice with twin tails and a yellow raincoat, clutching a worn old map; squats to inspect anything new, then calls others over.' },
-      { id: 'off_ethan', nameZh: '伊森', nameEn: 'Ethan', gender: 'male', age: 'middle', culture: 'west', tagsZh: ['飞行员', '疲惫', '硬汉'], tagsEn: ['pilot', 'weary', 'tough'], descZh: '42 岁退役飞行员，胡茬、旧皮夹克、右腕机械表；站姿松但眼神一直在扫跑道。', descEn: '42-year-old retired pilot with stubble, a worn leather jacket and a mechanical watch on the right wrist; loose stance, eyes always scanning the runway.' },
-      { id: 'off_alan', nameZh: '阿澜', nameEn: 'Alan', gender: 'female', age: 'youth', culture: 'asia', tagsZh: ['摄影师', '热烈', '都市'], tagsEn: ['photographer', 'passionate', 'urban'], descZh: '24 岁街头摄影师，红色冲锋衣、挑染短发，肩上挂一台掉漆的旧相机；笑起来很大声。', descEn: '24-year-old street photographer in a red shell jacket with streaked short hair, a paint-chipped camera on the shoulder; laughs loudly.' },
+      { id: 'off_linmo', nameZh: '林默', nameEn: 'Lin Mo', gender: 'male', age: 'youth', culture: 'asia', tagsZh: ['记者', '冷静', '悬疑'], tagsEn: ['reporter', 'calm', 'mystery'], descZh: '28 岁调查记者，克制冷静；深灰风衣、利落短发，左眉有一道旧疤，习惯把录音笔握在手心。', descEn: '28-year-old investigative reporter, restrained and calm; charcoal trench coat, short hair, an old scar over the left brow, always palming a recorder.', actor: { spec: { body: { preset: 'male_slim' }, skin: { tone: '#c9a074', seed: 11 }, hair: { style: 'short', color: '#1c1a18' }, outfit: { top: 'coat', bottom: 'pants', shoes: 'boots', colorway: { top: '#3a3f45', bottom: '#23262b', shoes: '#3b332b' } } }, styles: [{ id: 'street', name: '街头便装', specOverride: { outfit: { top: 'tee', colorway: { top: '#4a5560' } } } }] } },
+      { id: 'off_mira', nameZh: '米拉', nameEn: 'Mira', gender: 'female', age: 'youth', culture: 'west', tagsZh: ['赏金猎人', '冷面', '动作'], tagsEn: ['bounty hunter', 'cold', 'action'], descZh: '30 岁赏金猎人，银白短发、黑色战术夹克，颈侧有细线纹身；动作干净，很少眨眼。', descEn: '30-year-old bounty hunter with silver-white short hair, a black tactical jacket and a fine-line neck tattoo; economical movement, rarely blinks.', actor: { spec: { body: { preset: 'female_slim' }, skin: { tone: '#e3c39a', seed: 22 }, hair: { style: 'short', color: '#c9ccd2' }, outfit: { top: 'jacket', bottom: 'pants', shoes: 'boots', colorway: { top: '#1d1f24', bottom: '#26282e', shoes: '#141519' } } }, styles: [{ id: 'urban', name: '都市伪装', specOverride: { hair: { color: '#2a2c30' }, outfit: { top: 'blouse', colorway: { top: '#5a5e66' } } } }] } },
+      { id: 'off_zhou', nameZh: '老周', nameEn: 'Old Zhou', gender: 'male', age: 'middle', culture: 'asia', tagsZh: ['修表匠', '温和', '市井'], tagsEn: ['watchmaker', 'gentle', 'street'], descZh: '55 岁修表匠，灰白胡茬、圆框眼镜、深蓝围裙；手指有细密老茧，说话慢，记得每个客人的表。', descEn: '55-year-old watchmaker with grey stubble, round glasses and a navy apron; callused fingers, slow speech, remembers every customer\'s watch.', actor: { spec: { body: { preset: 'male_standard' }, skin: { tone: '#d3a878', seed: 33 }, hair: { style: 'undercut', color: '#8d8d88' }, outfit: { top: 'shirt', bottom: 'pants', shoes: 'sneakers', colorway: { top: '#6a7480', bottom: '#3a3d42', shoes: '#c9c4b8' } } }, styles: [] } },
+      { id: 'off_xiaoman', nameZh: '小满', nameEn: 'Xiaoman', gender: 'female', age: 'child', culture: 'asia', tagsZh: ['学徒', '好奇', '冒险'], tagsEn: ['apprentice', 'curious', 'adventure'], descZh: '12 岁学徒，双马尾、黄色雨衣，抱着一本翻烂的旧地图；遇到新鲜事先蹲下看，再回头喊人。', descEn: '12-year-old apprentice with twin tails and a yellow raincoat, clutching a worn old map; squats to inspect anything new, then calls others over.', actor: { spec: { body: { preset: 'female_child' }, skin: { tone: '#e8c49e', seed: 44 }, hair: { style: 'ponytail', color: '#2e2620' }, outfit: { top: 'tee', bottom: 'shorts', shoes: 'sneakers', colorway: { top: '#e0b53f', bottom: '#3e4a5a', shoes: '#d8d4c8' } } }, styles: [] } },
+      { id: 'off_ethan', nameZh: '伊森', nameEn: 'Ethan', gender: 'male', age: 'middle', culture: 'west', tagsZh: ['飞行员', '疲惫', '硬汉'], tagsEn: ['pilot', 'weary', 'tough'], descZh: '42 岁退役飞行员，胡茬、旧皮夹克、右腕机械表；站姿松但眼神一直在扫跑道。', descEn: '42-year-old retired pilot with stubble, a worn leather jacket and a mechanical watch on the right wrist; loose stance, eyes always scanning the runway.', actor: { spec: { body: { preset: 'male_muscular' }, skin: { tone: '#d8a97e', seed: 55 }, hair: { style: 'undercut', color: '#4a423a' }, outfit: { top: 'coat', bottom: 'jeans', shoes: 'boots', colorway: { top: '#5a4636', bottom: '#2e3440', shoes: '#3b2f26' } } }, styles: [] } },
+      { id: 'off_alan', nameZh: '阿澜', nameEn: 'Alan', gender: 'female', age: 'youth', culture: 'asia', tagsZh: ['摄影师', '热烈', '都市'], tagsEn: ['photographer', 'passionate', 'urban'], descZh: '24 岁街头摄影师，红色冲锋衣、挑染短发，肩上挂一台掉漆的旧相机；笑起来很大声。', descEn: '24-year-old street photographer in a red shell jacket with streaked short hair, a paint-chipped camera on the shoulder; laughs loudly.', actor: { spec: { body: { preset: 'female_slim' }, skin: { tone: '#e6c096', seed: 66 }, hair: { style: 'medium', color: '#7a3a2e' }, outfit: { top: 'jacket', bottom: 'skirt', shoes: 'sneakers', colorway: { top: '#a83a2e', bottom: '#2b2f36', shoes: '#d8d4c8' } } }, styles: [{ id: 'studio', name: '影棚装', specOverride: { outfit: { top: 'blouse', bottom: 'pants', colorway: { top: '#e8e4dc', bottom: '#1d1f24' } } } }] } },
     ];
     function emptySubject() {
       return {
         id: '', name: '', desc: '', gender: '', age: '', culture: '', tags: [],
-        assetIds: [], voiceAssetId: null, createdAt: 0, updatedAt: 0,
+        assetIds: [], voiceAssetId: null, createdAt: 0, updatedAt: 0, actor: null,
       };
     }
     function normalizeSubject(x) {
       const s = x && typeof x === 'object' ? x : {};
+      // AI 演员（0.22）：actor = { spec, styles[] }——浅透传（schema 归一在 actor-spec.js/工具层做）；
+      // 旧数据无 actor → null，一切照旧（零回归）。
+      const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+      const actor = isObj(s.actor)
+        ? {
+            spec: isObj(s.actor.spec) ? s.actor.spec : null,
+            styles: Array.isArray(s.actor.styles) ? s.actor.styles.filter(isObj).slice(0, 12) : [],
+          }
+        : null;
       return {
         id: String(s.id || ''),
         name: String(s.name || '').trim().slice(0, 60),
@@ -4849,6 +4860,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
         voiceAssetId: s.voiceAssetId ? String(s.voiceAssetId) : null,
         createdAt: Number(s.createdAt) || 0,
         updatedAt: Number(s.updatedAt) || 0,
+        actor,
       };
     }
     function loadSubjects() {
@@ -21541,6 +21553,25 @@ const DIRECTOR_KEY_HELP = [
           ? h('img', { src: url, alt: name || '', loading: 'lazy', draggable: false })
           : h('span', { className: 'dshic-subj-initial' }, String(name || '?').slice(0, 1)));
     }
+    /** AI 演员三视图缩略（0.22）：actorRenderThumbs 首视图，进程级缓存；失败回退首字。 */
+    const ACTOR_THUMB_CACHE = new Map();
+    function ActorThumb({ spec }) {
+      const key = JSON.stringify(spec || {});
+      const [url, setUrl] = useState(() => ACTOR_THUMB_CACHE.get(key) || '');
+      useEffect(() => {
+        if (ACTOR_THUMB_CACHE.has(key)) return undefined;
+        let alive = true;
+        actorRenderThumbs(spec && spec.spec ? spec.spec : spec, {}).then((r) => {
+          if (!alive) return;
+          const u = r && r.ok && Array.isArray(r.views) && r.views[0] ? r.views[0].dataUrl : '';
+          ACTOR_THUMB_CACHE.set(key, u);
+          if (u) setUrl(u);
+        }).catch(() => { ACTOR_THUMB_CACHE.set(key, ''); });
+        return () => { alive = false; };
+      }, [key]);
+      if (!url) return h('span', { className: 'dshic-subj-initial' }, '🎭');
+      return h('img', { src: url, alt: '', loading: 'lazy', draggable: false });
+    }
     function SubjectsTab({ targetNodeId }) {
       const [tab, setTab] = useState('mine');
       const [q, setQ] = useState('');
@@ -21559,7 +21590,7 @@ const DIRECTOR_KEY_HELP = [
       const official = OFFICIAL_SUBJECTS.map((t) => normalizeSubject({
         id: t.id, name: zh ? t.nameZh : t.nameEn, desc: zh ? t.descZh : t.descEn,
         gender: t.gender, age: t.age, culture: t.culture, tags: zh ? t.tagsZh : t.tagsEn,
-        assetIds: [], createdAt: 0, updatedAt: 0,
+        assetIds: [], createdAt: 0, updatedAt: 0, actor: t.actor || null,
       }));
       const source = tab === 'mine' ? loadSubjects() : tab === 'series' ? series : official;
       const ql = q.trim().toLowerCase();
@@ -21628,7 +21659,7 @@ const DIRECTOR_KEY_HELP = [
           ? h('div', { className: 'dshic-subj-empty' }, T(tab === 'mine' ? 'subjEmpty' : 'subjNoMatch'))
           : h('div', { className: 'dshic-subj-grid' },
               list.map((s) => h('div', { key: s.id, className: 'dshic-subj-card', 'data-subject': s.id },
-                h(SubjectThumb, { assetId: (s.assetIds || [])[0], name: s.name }),
+                h(s.actor ? h(ActorThumb, { spec: s.actor }) : h(SubjectThumb, { assetId: (s.assetIds || [])[0], name: s.name })),
                 h('div', { className: 'dshic-subj-body' },
                   h('div', { className: 'dshic-subj-name', title: s.name }, s.name),
                   h('div', { className: 'dshic-subj-meta' },
@@ -21637,6 +21668,7 @@ const DIRECTOR_KEY_HELP = [
                       s.culture === 'asia' ? T('subjAsia') : s.culture === 'west' ? T('subjWest') : s.culture === 'other' ? T('subjOtherCulture') : '']
                       .filter(Boolean).join(' · '),
                     (s.assetIds || []).length ? ' · ' + T('subjAssetsN').replace('{n}', String((s.assetIds || []).length)) : '',
+                    s.actor && s.actor.styles && s.actor.styles.length ? ' · ' + T('subjStylesN').replace('{n}', String(s.actor.styles.length)) : '',
                     s.voiceAssetId ? ' · ' + T('subjVoice') : ''),
                   s.desc ? h('div', { className: 'dshic-subj-desc', title: s.desc }, s.desc) : null,
                   (s.tags || []).length ? h('div', { className: 'dshic-subj-tags' }, s.tags.slice(0, 4).map((t) => h('span', { key: t, className: 'dshic-tag' }, t))) : null,

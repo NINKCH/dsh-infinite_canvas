@@ -1,0 +1,147 @@
+#!/usr/bin/env node
+// 正式回归：AI 演员 UI（0.22 A5）——normalizeSubject actor 透传/旧数据兼容、官方 6 演员带合法 spec、
+// 三视图缩略组件、改名「AI演员」、造型数展示。行为级用 vm 沙箱（test-panel-layout 同款精简版）。
+// 运行：node scripts/test-actor-ui.mjs；退出码 0=通过。
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+import { validateActorSpec } from '../actor-spec.js';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const src = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8');
+const errs = [];
+const ok = (c, m) => { if (!c) errs.push(m); };
+const noop = () => {};
+// 假 React（noop hooks）：只需要组件定义可调用，不需要渲染
+const fakeReact = { createElement: () => ({ __el: true }), useState: () => ['', noop], useEffect: () => {}, useRef: (v) => ({ current: v }) };
+const elStub = () => ({
+  style: {}, dataset: {}, children: [], textContent: '', id: '',
+  appendChild: noop, removeChild: noop, remove: noop, setAttribute: noop, getAttribute: () => null, removeAttribute: noop,
+  addEventListener: noop, removeEventListener: noop,
+  querySelector: () => null, querySelectorAll: () => [],
+  getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }),
+  getContext: () => new Proxy({}, { get: (t, p) => (p === 'measureText' ? () => ({ width: 10 }) : noop), set: () => true }),
+  toDataURL: () => 'data:,', classList: { add: noop, remove: noop, toggle: noop, contains: () => false },
+});
+const documentStub = {
+  createElement: (tag) => { const el = elStub(); if (tag === 'canvas') el.captureStream = () => ({ addTrack: noop, getAudioTracks: () => [], getVideoTracks: () => [] }); return el; },
+  createTextNode: (t) => ({ nodeValue: String(t) }),
+  head: elStub(), body: elStub(), documentElement: elStub(),
+  getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
+  elementFromPoint: () => null, activeElement: null,
+  addEventListener: noop, removeEventListener: noop,
+};
+const lsStore = new Map();
+const lsStub = {
+  getItem: (k) => (lsStore.has(k) ? lsStore.get(k) : null),
+  setItem: (k, v) => lsStore.set(k, String(v)),
+  removeItem: (k) => lsStore.delete(k),
+  clear: () => lsStore.clear(),
+};
+lsStore.set('dsh-ic:projects', JSON.stringify([{ id: 'p_a', name: '项目甲', createdAt: 1, updatedAt: 1 }]));
+lsStore.set('dsh-ic:active', JSON.stringify('p_a'));
+lsStore.set('dsh-ic:graph:p_a', JSON.stringify({ nodes: {}, edges: [], view: { x: 0, y: 0, scale: 1 } }));
+
+const sandbox = {
+  window: { devicePixelRatio: 1, innerWidth: 1600, innerHeight: 900, addEventListener: noop, removeEventListener: noop, AudioContext: undefined, webkitAudioContext: undefined, __DSH_IC_SMOKE__: true, localStorage: lsStub },
+  document: documentStub,
+  localStorage: lsStub,
+  navigator: { userAgent: 'test-actor-ui', clipboard: { writeText: async () => {} } },
+  location: { href: 'http://127.0.0.1:1/', reload: noop },
+  fetch: async () => ({ ok: true, status: 200, text: async () => '{"ok":true}', json: async () => ({ ok: true }) }),
+  requestAnimationFrame: noop, cancelAnimationFrame: noop,
+  setTimeout, clearTimeout, setInterval, clearInterval, queueMicrotask,
+  console, performance, Blob, URL, AbortController, AbortSignal, structuredClone, crypto,
+  Image: class { constructor() { this.src = ''; } },
+  Audio: class { constructor() { this.src = ''; } },
+  FileReader: class { readAsDataURL() {} readAsArrayBuffer() {} readAsText() {} },
+  CustomEvent: class { constructor(t, i) { this.type = t; this.detail = i && i.detail; } },
+  Event: class { constructor(t) { this.type = t; } },
+  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  getComputedStyle: () => ({ getPropertyValue: () => '' }),
+  matchMedia: () => ({ matches: false, addEventListener: noop, removeEventListener: noop }),
+  indexedDB: { open: () => { const req = {}; setTimeout(() => { try { req.onerror && req.onerror(); } catch { /* 忽略 */ } }, 0); return req; } },
+  alert: noop, confirm: () => false, prompt: () => null,
+};
+sandbox.globalThis = sandbox;
+vm.createContext(sandbox);
+let mod = null;
+sandbox.window.__ModuleLoader__ = { load(def) { mod = def; } };
+vm.runInContext(src, sandbox, { filename: 'client.js' });
+if (!mod) { console.error('✘ client.js 加载执行失败'); process.exit(1); }
+const plugin = mod.factory((name) => { if (name === 'react') return fakeReact; throw new Error('unexpected require: ' + name); });
+
+(async () => {
+  try {
+    plugin.apply({
+      effect(fn) { fn(); }, locale: { register: noop, subscribe: () => () => {} },
+      slots: { inject(n, cb) { cb(); }, register: () => () => {} },
+      sidebarRightTabs: { register: () => () => {} },
+    });
+  } catch (e) {
+    // 宿主插槽缺失可容忍：只要 SEAM 挂上了就行；否则把错误打出来便于定位
+    console.error('[apply threw] ' + ((e && e.message) || e));
+  }
+  // 部分缝隙在 apply 的异步尾段挂载：等几个 tick 再读
+  for (let i = 0; i < 10 && !sandbox.window.__DSH_IC_SUBJECTS__; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  await runTests();
+})();
+
+async function runTests() {
+  const SEAM = sandbox.window.__DSH_IC_SUBJECTS__;
+ok(!!SEAM && typeof SEAM.normalizeSubject === 'function' && Array.isArray(SEAM.OFFICIAL_SUBJECTS), '__DSH_IC_SUBJECTS__ 缝隙缺失（normalizeSubject/OFFICIAL_SUBJECTS）');
+
+// ---- 1) normalizeSubject：actor 透传 + 旧数据兼容 ----
+if (SEAM && typeof SEAM.normalizeSubject === 'function') {
+  const old1 = SEAM.normalizeSubject({ id: 's1', name: '旧角色', assetIds: ['a1'] });
+  ok(old1 && old1.actor === null, '旧数据（无 actor）normalize 后 actor 应为 null（实际：' + JSON.stringify(old1 && old1.actor) + '）');
+  const old2 = SEAM.normalizeSubject({ id: 's2', name: '更旧的', actor: 'notanobject' });
+  ok(old2 && old2.actor === null, 'actor 非对象应归一为 null');
+  const act = { spec: { body: { preset: 'female_slim' }, hair: { style: 'bob' } }, styles: [{ id: 'x', name: '变体', specOverride: {} }, 'junk', 42] };
+  const nu = SEAM.normalizeSubject({ id: 's3', name: '新演员', actor: act });
+  ok(nu && nu.actor && nu.actor.spec && nu.actor.spec.body.preset === 'female_slim', 'actor.spec 应透传');
+  ok(nu.actor.styles.length === 1 && nu.actor.styles[0].id === 'x', 'styles 应过滤非对象并截断（实际 ' + JSON.stringify(nu.actor.styles) + '）');
+}
+
+// ---- 2) 官方 6 演员：每个带 actor.spec 且过 validateActorSpec；spec 部件 id 合法 ----
+if (SEAM && Array.isArray(SEAM.OFFICIAL_SUBJECTS)) {
+  const list = SEAM.OFFICIAL_SUBJECTS;
+  ok(list.length >= 6, '官方演员应 ≥6（实际 ' + list.length + '）');
+  const hairOk = ['short', 'bob', 'long', 'ponytail', 'bun', 'curly', 'undercut', 'medium'];
+  const outfitOk = ['tee', 'shirt', 'jacket', 'blouse', 'coat', 'pants', 'shorts', 'skirt', 'jeans', 'dress_a', 'dress_b', 'dress_qipao', 'sneakers', 'heels', 'boots'];
+  for (const t of list) {
+    ok(t && t.actor && t.actor.spec && typeof t.actor.spec === 'object', t.id + ' 缺 actor.spec');
+    if (!t.actor || !t.actor.spec) continue;
+    const v = validateActorSpec(t.actor.spec);
+    ok(v.ok === true, t.id + ' spec 校验失败：' + JSON.stringify(v.errors));
+    ok(hairOk.includes(t.actor.spec.hair && t.actor.spec.hair.style), t.id + ' 发型 id 不在目录：' + (t.actor.spec.hair && t.actor.spec.hair.style));
+    for (const k of ['top', 'bottom', 'shoes']) {
+      ok(outfitOk.includes(t.actor.spec.outfit && t.actor.spec.outfit[k]), t.id + ' 服装 ' + k + ' id 不在目录');
+    }
+    if (Array.isArray(t.actor.styles)) {
+      for (const st of t.actor.styles) ok(st && st.id && st.specOverride && typeof st.specOverride === 'object', t.id + ' 造型条目缺 id/specOverride');
+    }
+  }
+}
+
+// ---- 3) 源码级：缩略组件/卡片条件/改名/造型数 ----
+ok(/const ACTOR_THUMB_CACHE = new Map\(\);/.test(src), '缺 ActorThumb 进程级缓存');
+ok(/function ActorThumb\(\{ spec \}\)/.test(src), '缺 ActorThumb 组件');
+ok(/actorRenderThumbs\(spec && spec.spec \? spec.spec : spec, \{\}\)/.test(src), 'ActorThumb 未走 actorRenderThumbs（首视图）');
+ok(/s\.actor \? h\(ActorThumb, \{ spec: s\.actor \}\) : h\(SubjectThumb,/.test(src), '演员卡未按 s.actor 条件切换缩略');
+ok(/subjStylesN'\)\.replace\('\{n\}', String\(s\.actor\.styles\.length\)\)/.test(src), '卡片缺造型数展示（subjStylesN）');
+ok(src.includes("'subjTab': 'AI演员'") && src.includes("'subjOfficial': 'AI演员模板'"), 'zh 改名缺失（AI演员/AI演员模板）');
+ok(src.includes("'subjTab': 'AI Actors'") && src.includes("'subjOfficial': 'AI actor templates'"), 'en 改名缺失（AI Actors/AI actor templates）');
+ok(src.includes("'subjStylesN': 'AI 造型 ×{n}'") && src.includes("'subjStylesN': 'Styles ×{n}'"), '缺 subjStylesN 词条（zh/en）');
+
+if (errs.length) {
+  console.error('✘ actor-ui 测试未通过（' + errs.length + ' 项）');
+  for (const e of errs) console.error('  - ' + e);
+  process.exit(1);
+}
+console.log('✓ actor-ui 测试通过（actor 透传/旧数据兼容/官方 6 演员 spec 合法/缩略组件/改名/造型数）');
+  process.exit(0); // vm 内常驻 timer（同步轮询等）会让事件循环挂着——测完显式退出
+}
