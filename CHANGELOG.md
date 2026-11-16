@@ -7,6 +7,25 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: appearance editor — game-style character customization.**
+  Clicking "调造型" on an actor card opens a full editor: a live WebGL
+  viewport (drag to rotate the turntable, wheel to zoom, full-body framing
+  computed from the actor's height) with the left rail holding every
+  customization category — body preset, height slider, proportion sliders
+  (shoulders/waist/hips/muscle), skin tone, six face sliders (捏脸), hair
+  style/color, tops, bottoms/dresses, shoes and per-part outfit colors.
+  Every change rebuilds the preview instantly; looks save as partial
+  overrides (only changed fields, so applying a "winter coat" look keeps
+  the actor's hair and shoes), and **Export reference frames** renders
+  front/side/back/three-quarter PNGs (512×768) from the same code-generated
+  model — the consistency anchor for image generation instead of relying on
+  image-model gacha. `body.h` (1.0–2.2) is a first-class spec field now.
+- **AI actors: previews are real characters, not pillars — fixed.**
+  The thumbnail renderer never loaded the xbot model pack, so the renderer
+  fell back to a box placeholder (a grey column whose height matched each
+  actor's body preset). Thumbs and the editor now load the model pack first;
+  full-body camera framing (distance = height × 1.55, target = height × 0.52,
+  fov 36) replaces the old close-up crop.
 - **3D-BOX briefs can now be built from reference images.** Passing up to
   four image assetIds (`canvas_list_assets` / `canvas_import_asset`) to
   `canvas_director_stage action=brief` resolves them from the asset store
