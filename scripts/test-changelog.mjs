@@ -131,6 +131,7 @@ const COVERAGE = [
   { sha: '924022e', keys: [/Review-round fixes|reachable from the tool schema|node:vm|partial fields/i] },
   { sha: 'e197145', keys: [/React #130|Group frames now follow|auto-fit/i] },
   { sha: '13a7cab', keys: [/appearance editor|Export reference frames|turntable|pillars/i] },
+  { sha: '0ac584a', keys: [/ActorKit|real character pipeline|morph list|sparse-storage/i] },
 ];
 for (const c of COVERAGE) {
   ok(c.keys.some((re) => re.test(coverageText)), '未发版提交 ' + c.sha + ' 在 CHANGELOG（Unreleased 或最新已发布段）里找不到对应记录（补记不全）');

@@ -7,6 +7,19 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors now use a real character pipeline (ActorKit), not the previz
+  mannequin.** The character library renders a CC0 realistic base (head,
+  body, hair GLBs with 1K baked textures) through a dedicated WebGL
+  renderer with textured materials, skin-style wrap lighting and alpha
+  hair cards — the 3D director dummy stays previz-only. A new GLB parser
+  keeps UVs, material names and morph targets (including sparse-storage
+  morphs) and applies morph weights on the CPU per slider change. The
+  appearance editor now auto-generates sliders from the real morph list
+  (expressions, jaw, mouth, brows, eyes, visemes), plus height, skin/
+  hair/outfit multiply tints and a hair toggle; looks save as partial v2
+  overrides and reference frames export front/side/back/three-quarter PNGs.
+  actorSpec v2 adds `base`, `height`, `morphs`, `colors`, `showHair` while
+  legacy specs keep working (height/hair/outfit tints are derived).
 - **AI actors: appearance editor — game-style character customization.**
   Clicking "调造型" on an actor card opens a full editor: a live WebGL
   viewport (drag to rotate the turntable, wheel to zoom, full-body framing
