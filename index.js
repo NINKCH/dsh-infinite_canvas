@@ -167,6 +167,32 @@ function writeIcConfig(cfg) {
   mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
   writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
 }
+/** 参考图资产 → dataURL（0.22 B3/B4 共用）。诚实失败：宿主缺 attachments 直接抛错；
+ *  找不到/非图片/超 8MB 逐条跳过并记入 notes。ids 为已过滤的 assetId 数组。 */
+async function resolveAssetRefsToImages(projectId, ids, notes) {
+  let attachments = null;
+  try { attachments = (ctx.get && ctx.get('attachments')) || ctx.attachments || null; } catch { attachments = null; }
+  if (!attachments || typeof attachments.saveImage !== 'function') {
+    throw new Error('当前宿主不支持图片输入（attachments 缺失），无法携带参考图');
+  }
+  const out = [];
+  const root = dataRoot();
+  const listed = sqlActive() ? await dbAssetsList({ projectId, limit: 200 }) : await jsonAssetsList({ projectId, limit: 200 });
+  const byId = new Map(((listed && listed.items) || []).map((a) => [a.id, a]));
+  for (const id of ids) {
+    const rec = byId.get(id);
+    if (!rec || !rec.rel) { notes.push('参考图 ' + id + ' 未找到，已跳过'); continue; }
+    if (rec.mime && !/^image\//.test(String(rec.mime))) { notes.push('参考图 ' + id + ' 不是图片，已跳过'); continue; }
+    try {
+      const rel = physicalRel(rec.rel) || rec.rel;
+      const abs = safeJoin(root, rel).abs;
+      const buf = readFileSync(abs);
+      if (buf.length > 8 * 1024 * 1024) { notes.push('参考图 ' + id + ' 超过 8MB，已跳过'); continue; }
+      out.push({ dataUrl: 'data:' + (rec.mime || 'image/jpeg') + ';base64,' + buf.toString('base64'), name: (rec.name || 'ref') + '.jpg' });
+    } catch (e) { notes.push('参考图 ' + id + ' 读取失败（' + String((e && e.message) || e) + '）'); }
+  }
+  return out;
+}
 function dataRoot() {
   const r = readIcConfig().dataRoot;
   return (typeof r === 'string' && r.trim()) ? path.resolve(r.trim()) : null;
@@ -3958,8 +3984,8 @@ export function apply(ctx) {
     const AUTO_RUNS = new Map(); // runKey(pid::cid) → { status:'running'|'done'|'failed'|'aborted', phase, log:[{at,role,summary}], error, brief, startedAt, meetingNodeId }
     const runKeyOf = (pid, cid) => String(pid) + '::' + (cid || 'default');
     /** 测试注入口：默认走插件内 LLM 通道；测试注入假通道以覆盖全流水线。 */
-    let roomLlm = async ({ system, user }) => {
-      const r = await complete({ system, user });
+    let roomLlm = async ({ system, user, images }) => {
+      const r = await complete({ system, user, ...(Array.isArray(images) && images.length ? { images } : {}) });
       return (r && r.text) || '';
     };
     /** 从模型输出提取第一个可解析的平衡 JSON 对象（容忍 ```json 围栏、前后闲话与散文里的非 JSON 花括号）。 */
@@ -4146,7 +4172,7 @@ export function apply(ctx) {
         const user = attempt === 0
           ? baseUser
           : baseUser + '\n\n【修正】上一轮返回不可用：' + String((lastErr && lastErr.message) || lastErr) + '\n只输出修正后的完整 JSON 对象。';
-        const raw = await call({ system: DIRECTOR_BRIEF_SYSTEM, user });
+        const raw = await call({ system: DIRECTOR_BRIEF_SYSTEM, user, images: Array.isArray(o.images) && o.images.length ? o.images : undefined });
         const parsed = roomJson(raw);
         if (!parsed || typeof parsed !== 'object') { lastErr = new Error('模型没有返回可解析的 JSON'); continue; }
         const ai = (parsed.spec && typeof parsed.spec === 'object') ? parsed.spec : parsed;
@@ -4992,6 +5018,14 @@ export function apply(ctx) {
         if (!eng || typeof eng.specFromBrief !== 'function') return { ok: false, error: '引擎未就绪' };
         const stageId = safeStageId(args && args.stageId) || ('box_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6));
         const scene = String((args && args.scene) || '');
+        const refIds = Array.isArray(args && args.assetIds) ? args.assetIds.map(String).filter(Boolean) : [];
+        if (refIds.length > 4) return { ok: false, error: '参考图最多 4 张（assetIds ≤4）' };
+        const refNotes = [];
+        let refImages = [];
+        if (refIds.length) {
+          try { refImages = await resolveAssetRefsToImages(projectId, refIds, refNotes); }
+          catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+        }
         let spec = null;
         let source = 'llm';
         let warning = '';
@@ -5003,6 +5037,7 @@ export function apply(ctx) {
             const made = await briefDirectorSpec(brief, {
               scene: args && args.scene, style: args && args.style,
               cameraMove: args && args.cameraMove, duration: args && args.duration,
+              images: refImages,
             });
             spec = made.spec;
           } catch (e) {
@@ -5018,7 +5053,7 @@ export function apply(ctx) {
         try {
           const saved = await methods.directorStageSave({ projectId, stageId, spec });
           if (!saved || !saved.ok) return { ok: false, error: (saved && saved.error) || '保存失败' };
-          return { ok: true, projectId, stageId, briefVersion: 2, spec, source, warning, savedAt: saved.savedAt || Date.now() };
+          return { ok: true, projectId, stageId, briefVersion: 2, spec, source, warning, refNotes, savedAt: saved.savedAt || Date.now() };
         } catch (e) {
           return { ok: false, error: String((e && e.message) || e) };
         }
@@ -5379,26 +5414,8 @@ export function apply(ctx) {
         const images = [];
         const notes = [];
         if (ids.length) {
-          let attachments = null;
-          try { attachments = (ctx.get && ctx.get('attachments')) || ctx.attachments || null; } catch { attachments = null; }
-          if (!attachments || typeof attachments.saveImage !== 'function') {
-            return { ok: false, error: '当前宿主不支持图片输入（attachments 缺失），无法携带参考图；请去掉 assetIds 或换支持视觉的宿主' };
-          }
-          const root = dataRoot();
-          const listed = await methods.assetsList({ projectId: args && args.projectId, limit: 200 });
-          const byId = new Map(((listed && listed.items) || []).map((a) => [a.id, a]));
-          for (const id of ids) {
-            const rec = byId.get(id);
-            if (!rec || !rec.rel) { notes.push('参考图 ' + id + ' 未找到，已跳过'); continue; }
-            if (rec.mime && !/^image\//.test(String(rec.mime))) { notes.push('参考图 ' + id + ' 不是图片，已跳过'); continue; }
-            try {
-              const rel = physicalRel(rec.rel) || rec.rel;
-              const abs = safeJoin(root, rel).abs;
-              const buf = readFileSync(abs);
-              if (buf.length > 8 * 1024 * 1024) { notes.push('参考图 ' + id + ' 超过 8MB，已跳过'); continue; }
-              images.push({ dataUrl: 'data:' + (rec.mime || 'image/jpeg') + ';base64,' + buf.toString('base64'), name: (rec.name || 'ref') + '.jpg' });
-            } catch (e) { notes.push('参考图 ' + id + ' 读取失败（' + String((e && e.message) || e) + '）'); }
-          }
+          try { images.push(...(await resolveAssetRefsToImages(args && args.projectId, ids, notes))); }
+          catch (e) { return { ok: false, error: String((e && e.message) || e) + '；请去掉 assetIds 或换支持视觉的宿主' }; }
         }
         const catalog = 'body.preset ∈ [' + ACTOR_PRESET_IDS.join(', ') + ']；hair.style ∈ [' + HAIR_IDS.join(', ') + ']；'
           + 'outfit.top ∈ [' + TOP_IDS.join(', ') + ']；outfit.bottom ∈ [' + BOTTOM_IDS.join(', ') + ']；'
@@ -6310,6 +6327,7 @@ export function apply(ctx) {
               duration: { type: 'number', description: '时长秒数（不传则从 brief 里抓「N秒」，否则用模板默认值）' },
               projectId: { type: 'string', description: '项目 id' },
               spec: { type: 'object', description: '场景规格（action=apply 时必填）' },
+              assetIds: { type: 'array', items: { type: 'string' }, description: '参考图 assetId ≤4（action=brief 可选，来自 canvas_list_assets / canvas_import_asset）：多模态按图搭景' },
             },
             required: ['action'],
             additionalProperties: false,
@@ -6353,10 +6371,24 @@ export function apply(ctx) {
             if (action === 'brief') {
               const brief = String((args && args.brief) || '').trim();
               if (!brief) throw new Error('action=brief 需要 brief 一句话描述');
+              const refIds2 = Array.isArray(args.assetIds) ? args.assetIds.map(String).filter(Boolean) : [];
+              if (refIds2.length > 4) return { ok: false, text: '❌ 参考图最多 4 张（assetIds ≤4）' };
               const eng2 = await loadDirectorEngine();
               if (!eng2 || typeof eng2.specFromBrief !== 'function') throw new Error('引擎未就绪');
+              if (refIds2.length) {
+                let refImages2 = [];
+                try { refImages2 = await resolveAssetRefsToImages(args.projectId, refIds2, []); }
+                catch (e) { return { ok: false, text: '❌ ' + String((e && e.message) || e) }; }
+                let spec2b = null;
+                try { spec2b = (await briefDirectorSpec(brief, { scene: args.scene, style: args.style, cameraMove: args.cameraMove, duration: args.duration, images: refImages2 })).spec; }
+                catch { spec2b = eng2.specFromBrief(brief, { template: args.template, scene: args.scene, style: args.style, cameraMove: args.cameraMove, duration: args.duration }); }
+                const r4b = await methods.directorStageSave({ projectId: args.projectId, spec: spec2b });
+                if (!r4b.ok) throw new Error(r4b.error || '保存失败');
+                return { ok: true, projectId: String(args.projectId || ''), spec: spec2b, text: '✅ 已按参考图 +「' + (spec2b.title || brief) + '」生成 3D-BOX 预演并写入项目（' + ((spec2b.characters || []).length) + ' 角色 / ' + ((spec2b.cameras || []).length) + ' 机位）。打开或刷新 3D-BOX 即可看到。' };
+              }
               const spec2 = eng2.specFromBrief(brief, {
                 template: args.template,
+
                 scene: args.scene,
                 style: args.style,
                 cameraMove: args.cameraMove,

@@ -144,6 +144,13 @@ stage.duration(9);
     // help 文案提到 script
     const h = await ds.execute({ action: 'help' }, {});
     ok(h && h.ok === true, 'help 可用');
+
+    // ---- 9) B3：导演 brief 参考图入口（assetIds ≤4；无 attachments 如实报错） ----
+    ok(ds.parameters.properties.assetIds, 'schema 缺 assetIds 参数');
+    const tooMany = await ds.execute({ action: 'brief', projectId: pid, brief: '夜间码头追逐', assetIds: ['a', 'b', 'c', 'd', 'e'] }, {});
+    ok(tooMany && tooMany.ok === false && /最多 4 张/.test(tooMany.error || tooMany.text || ''), 'assetIds>4 应拒绝');
+    const noAtt = await ds.execute({ action: 'brief', projectId: pid, brief: '夜间码头追逐', assetIds: ['a1'] }, {});
+    ok(noAtt && noAtt.ok === false && /不支持图片输入/.test(noAtt.error || noAtt.text || ''), '无 attachments + assetIds 应如实报不支持图片（实际：' + JSON.stringify(noAtt && (noAtt.error || noAtt.text)) + '）');
   }
 }
 
