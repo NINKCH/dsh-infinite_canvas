@@ -124,6 +124,23 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   photorealistic live-action) used when casting an actor onto a role.
 
 ### Fixed
+- **Review-round fixes across AI actors and 3D-BOX.** The scene-script
+  action is now actually reachable from the tool schema (`script` in the
+  enum); the host executes scripts in a fresh `node:vm` context with string
+  code generation disabled and a hard timeout instead of a bypassable text
+  blacklist, with per-kind caps and default camera; procedural hair and
+  clothing now use the mesh's meter-space head/body bounds and share the
+  base rig's `parentOfAll`, so previews stay on the body; `actor.body.preset`
+  and shape overrides finally drive the rendered body type and height;
+  part children copy paths/keyframes/poses and are created after the
+  character is fully built; wardrobe overrides are stored as partial fields
+  and deep-merged at apply time (changing a top no longer resets hair,
+  bottom, shoes or colorways); brief references fail honestly when no image
+  is usable or the multimodal call fails; the "style injected" toast only
+  fires when a target actually received the prompt; officials all carry at
+  least one style; the client-side actor summary is pinned to
+  `actor-spec.js` by a consistency test; and the five new test suites are
+  now part of the regression gate (105 checks).
 - (nothing in this cycle yet)
 
 ### Changed

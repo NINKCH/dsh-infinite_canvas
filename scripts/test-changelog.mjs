@@ -128,6 +128,7 @@ const COVERAGE = [
   { sha: '458313e', keys: [/scene script sandbox|stage API|compiles to stage spec/i] },
   { sha: '5350236', keys: [/game-style scene code|action=script|canvas_director_stage/i] },
   { sha: '08618f8', keys: [/reference images|image-guided blocking|shared resolver/i] },
+  { sha: '924022e', keys: [/Review-round fixes|reachable from the tool schema|node:vm|partial fields/i] },
 ];
 for (const c of COVERAGE) {
   ok(c.keys.some((re) => re.test(coverageText)), '未发版提交 ' + c.sha + ' 在 CHANGELOG（Unreleased 或最新已发布段）里找不到对应记录（补记不全）');
