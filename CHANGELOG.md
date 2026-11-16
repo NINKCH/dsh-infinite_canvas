@@ -7,6 +7,14 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **3D-BOX briefs can now be built from reference images.** Passing up to
+  four image assetIds (`canvas_list_assets` / `canvas_import_asset`) to
+  `canvas_director_stage action=brief` resolves them from the asset store
+  and feeds them to the configured multimodal model for image-guided
+  blocking; the shared resolver caps reads at 8MB, skips non-images with a
+  note, and fails loudly when the host has no attachments instead of
+  silently dropping the references. The actor-draft pipeline uses the same
+  resolver, so both reference paths behave identically.
 - **3D-BOX previz can now be written as game-style scene code.**
   `canvas_director_stage action=script` accepts a scene script against a
   restricted `stage` API (character/move/prop/camera/duration/seed) —
