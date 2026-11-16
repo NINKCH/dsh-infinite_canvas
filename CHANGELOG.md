@@ -156,6 +156,7 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   photorealistic live-action) used when casting an actor onto a role.
 
 ### Fixed
+- **Actor preview is safe on WebGL1:** the 32-bit index extension is requested for dense hair/body meshes and the normal matrix now rotates with the turntable (lighting no longer sticks when spinning).
 - **Canvas crash when opening the AI actor library (React #130).** The
   actor card wrapped its thumbnail element in a second `h()` call, passing
   an element where a component type belongs — the canvas showed the error
