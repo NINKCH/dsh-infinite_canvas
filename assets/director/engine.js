@@ -2429,20 +2429,27 @@ function actorAppendPartObjects(objects, baseId, ob, actorSpec) {
  */
 export function buildActorStage(actorSpec, opts) {
   const o = opts || {};
+  const spec = actorSpec && typeof actorSpec === 'object' ? actorSpec : {};
+  // 身高：显式 spec.body.h > 体型预设 h > 默认 1.72（全身取景按它算）
+  const preset = ACTOR_PRESETS.find((x) => x.id === (spec.body && spec.body.preset));
+  const charH = Number(spec.body && spec.body.h) > 0 ? Number(spec.body.h) : (preset && Number(preset.h) > 0 ? Number(preset.h) : 1.72);
   const scene = buildStageFromSpec({
     title: String(o.title || 'AI 演员'),
-    characters: [{ id: 'm1', pos: { x: 0, z: 0 }, actor: actorSpec && typeof actorSpec === 'object' ? actorSpec : {} }],
+    characters: [{ id: 'm1', pos: { x: 0, z: 0 }, rotY: Number(o.rotY) || 0, actor: spec }],
   });
   const views = Array.isArray(o.views) && o.views.length ? o.views.map(String) : ['front', 'side', 'threeQuarter'];
   const angles = { front: 0, side: Math.PI / 2, threeQuarter: Math.PI / 4, back: Math.PI };
-  const dist = Number(o.dist) > 0 ? Number(o.dist) : 2.6;
-  const height = Number(o.height) > 0 ? Number(o.height) : 1.35;
+  // 全身取景：距离 = 身高 × 1.55（可被 dist 覆盖），目标点 = 身高 × 0.52；yaw 为转台基角
+  const fov = Number(o.fov) > 0 ? Number(o.fov) : 36;
+  const dist = Number(o.dist) > 0 ? Number(o.dist) : charH * 1.55;
+  const centerY = Number(o.centerY) > 0 ? Number(o.centerY) : charH * 0.52;
+  const yaw = Number(o.yaw) || 0;
   const cams = views.map((v, i) => {
-    const a = angles[v] !== undefined ? angles[v] : 0;
+    const a = (angles[v] !== undefined ? angles[v] : 0) + yaw;
     return {
       id: 'pv' + (i + 1), name: v,
-      pos: { x: Math.round(Math.sin(a) * dist * 1000) / 1000, y: height, z: Math.round(Math.cos(a) * dist * 1000) / 1000 },
-      target: { x: 0, y: 0.95, z: 0 }, fov: 40, roll: 0, sensorFit: 'AUTO', lookAhead: 0, keys: [],
+      pos: { x: Math.round(Math.sin(a) * dist * 1000) / 1000, y: centerY, z: Math.round(Math.cos(a) * dist * 1000) / 1000 },
+      target: { x: 0, y: centerY, z: 0 }, fov, roll: 0, sensorFit: 'AUTO', lookAhead: 0, keys: [],
     };
   });
   scene.cameras = cams;
@@ -3899,6 +3906,7 @@ export function buildStageFromSpec(spec) {
         ob.typeId = actorTypeIdOf(c.actor.body.preset);
         const pre = ACTOR_PRESETS.find((x) => x.id === c.actor.body.preset);
         if (pre && Number(pre.h) > 0) ob.h = Number(pre.h);
+        if (Number(c.actor.body.h) > 0) ob.h = Number(c.actor.body.h); // 身高滑杆（外观编辑器）
       }
       if (c.actor.body && c.actor.body.shape && typeof c.actor.body.shape === "object") ob.actorShape = Object.assign({}, c.actor.body.shape);
       const actorAsset = gltfAssetOf(ob.assetId);

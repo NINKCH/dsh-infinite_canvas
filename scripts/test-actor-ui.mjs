@@ -133,7 +133,7 @@ if (SEAM && Array.isArray(SEAM.OFFICIAL_SUBJECTS)) {
 // ---- 3) 源码级：缩略组件/卡片条件/改名/造型数 ----
 ok(/const ACTOR_THUMB_CACHE = new Map\(\);/.test(src), '缺 ActorThumb 进程级缓存');
 ok(/function ActorThumb\(\{ spec \}\)/.test(src), '缺 ActorThumb 组件');
-ok(/actorRenderThumbs\(spec && spec.spec \? spec.spec : spec, \{\}\)/.test(src), 'ActorThumb 未走 actorRenderThumbs（首视图）');
+ok(/actorRenderThumbs\(spec && spec\.spec \? spec\.spec : spec, \{ views: \['front'\] \}\)/.test(src), 'ActorThumb 未走 actorRenderThumbs（首视图）');
 ok(/s\.actor \? h\(ActorThumb, \{ spec: s\.actor \}\) : h\(SubjectThumb,/.test(src), '演员卡未按 s.actor 条件切换缩略');
 ok(/subjStylesN'\)\.replace\('\{n\}', String\(s\.actor\.styles\.length\)\)/.test(src), '卡片缺造型数展示（subjStylesN）');
 ok(src.includes("'subjTab': 'AI演员'") && src.includes("'subjOfficial': 'AI演员模板'"), 'zh 改名缺失（AI演员/AI演员模板）');
@@ -201,6 +201,31 @@ ok(src.includes("'subjStyleAdd'") && src.includes("'subjStyleDel'") && src.inclu
   ok(merged.outfit.bottom === 'pants', '只换上衣不得重置下装');
   ok(merged.outfit.shoes === 'boots', '只换上衣不得重置鞋');
   ok(merged.outfit.colorway.bottom === '#26282e', '只换上衣配色不得重置下装配色');
+}
+
+// ---- 7) 外观编辑器（0.22）：实时预览/换装/捏脸/造型 diff/参考帧 + 柱子修复 ----
+{
+  ok(/data-role': 'actor-editor'/.test(src), '缺外观编辑器（data-role actor-editor）');
+  ok(/function ActorPreview\(/.test(src) && /buildActorStage\(sp, \{/.test(src), '缺实时 3D 预览组件');
+  ok(/'data-role': 'actor-edit'/.test(src), '演员卡缺「调造型」入口');
+  ok(/'data-role': 'actor-export-frames'/.test(src) && /readPixels/.test(src), '缺参考帧导出（readPixels 渲染）');
+  ok(/'data-role': 'actor-style-save'/.test(src) && /diffActorOverride\(baseOf\(\), draft\)/.test(src), '缺「另存为造型」diff 保存');
+  // 柱子根因固定：缩略图渲染前必须加载 xbot
+  ok(/await loadModel\('xbot'\)\.catch\(\(\) => null\);\s*\/\/ 不加载模型/.test(src) || /await loadModel\('xbot'\)\.catch\(\(\) => null\);/.test(src), 'actorRenderThumbs 未加载 xbot（灰柱子回归）');
+  // diff：只换上衣 → override 只含 outfit.top，不得带 hair/body
+  const base = { body: { preset: 'female_slim' }, hair: { style: 'bob', color: '#c9ccd2' }, outfit: { top: 'jacket', bottom: 'pants', shoes: 'boots', colorway: { top: '#1d1f24', bottom: '#26282e', shoes: '#141519' } } };
+  const next = JSON.parse(JSON.stringify(base));
+  next.outfit.top = 'coat';
+  const ov = SEAM.diffActorOverride(base, next);
+  ok(ov && ov.outfit && ov.outfit.top === 'coat', 'diff 应捕捉上装变化');
+  ok(ov && !ov.hair && !ov.body, 'diff 不得带上未变化的 hair/body');
+  ok(ov && !ov.outfit.bottom && !ov.outfit.shoes, 'diff 不得带上未变化的下装/鞋');
+  ok(SEAM.diffActorOverride(base, base) === null, '无变化时 diff 应返回 null');
+  const ovBody = SEAM.diffActorOverride(base, Object.assign({}, base, { body: { preset: 'female_slim', h: 1.9 } }));
+  ok(ovBody && ovBody.body && ovBody.body.h === 1.9, 'diff 应捕捉身高变化');
+  // EMPTY 与 actor-spec 权威一致
+  const specMod = await import('../actor-spec.js');
+  ok(JSON.stringify(SEAM.EMPTY_SPEC) === JSON.stringify(specMod.EMPTY_ACTOR_SPEC), 'client EMPTY_SPEC 与 actor-spec.EMPTY_ACTOR_SPEC 漂移');
 }
 
 if (errs.length) {

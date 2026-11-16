@@ -296,7 +296,17 @@ const ok = (c, m) => { if (!c) errs.push(m); };
   ok(side && side.pos.x > 0 && Math.abs(side.pos.z) < 0.01, '侧面机位应在 +X 轴上');
   const tq = scene.cameras.find((c) => c.name === 'threeQuarter');
   ok(tq && tq.pos.x > 0 && tq.pos.z > 0, '3/4 机位应在 +X+Z 象限');
-  ok(scene.cameras.every((c) => c.target && c.target.y === 0.95 && c.fov === 40), '机位应看向躯干中心且 fov=40');
+  // 全身取景（修复）：目标点 = 身高 × 0.52、距离 = 身高 × 1.55、fov 36
+  const emH = 1.72;
+  ok(scene.cameras.every((c) => Math.abs(c.target.y - emH * 0.52) < 0.02 && c.fov === 36), '机位应全身取景（target.y=h×0.52 / fov 36）');
+  ok(scene.cameras.every((c) => Math.abs(Math.hypot(c.pos.x, c.pos.z) - emH * 1.55) < 0.02), '机位距离应为身高×1.55（全身不裁切）');
+  // 转台：rotY 传给角色、yaw 转机位基角
+  const spin = E.buildActorStage({ hair: { style: 'bob' } }, { rotY: 1.2, yaw: Math.PI / 2 });
+  ok(Math.abs((spin.objects.find((o) => o.id === 'm1').rotY || 0) - 1.2) < 1e-6, 'opts.rotY 应传给角色（转台旋转）');
+  ok(spin.cameras[0].pos.x > 1 && Math.abs(spin.cameras[0].pos.z) < 0.02, 'opts.yaw 应旋转机位基角（90°→机位在 +X）');
+  // body.h 覆盖预设身高（外观编辑器身高滑杆）
+  const tall = E.buildActorStage({ body: { preset: 'female_child', h: 1.95 } });
+  ok(Math.abs(tall.objects.find((o) => o.id === 'm1').h - 1.95) < 1e-6, 'body.h 应覆盖预设身高');
   ok(scene.activeCameraId === scene.cameras[0].id, 'activeCameraId 应指向第一机位');
   // 空 spec 不崩
   const s2 = E.buildActorStage(null, {});

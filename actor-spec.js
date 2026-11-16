@@ -161,6 +161,7 @@ export function normalizeActorSpec(spec) {
   // body
   if (isObj(spec.body)) {
     if (typeof spec.body.preset === 'string' && ACTOR_PRESET_IDS.includes(spec.body.preset)) d.body.preset = spec.body.preset;
+    if (Number.isFinite(+spec.body.h) && +spec.body.h > 0) d.body.h = clamp(spec.body.h, 1.0, 2.2, 0);
     if (isObj(spec.body.shape)) {
       for (const k of Object.keys(BODY_SHAPE_DOMAIN)) {
         if (spec.body.shape[k] !== undefined) {

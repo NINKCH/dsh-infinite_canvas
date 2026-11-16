@@ -196,6 +196,7 @@ if (cntAll && Number(cntAll) > 0) {
     'docs(IC-07)',
     'docs(actor)',
     'docs(3dbox)',
+    'docs(canvas)',
     'chore(test)',
     'test(IC-07)',
     'fix(OBS-1)',

@@ -88,6 +88,16 @@ const eq = (a, b, m) => ok(String(a) === String(b), m + '（实际：' + JSON.st
   ok(EXPORT_STYLE_PRESETS.live.labelZh.indexOf('写实') >= 0, 'live 中文标签应含「写实」');
 }
 
+// ---- 6b) body.h：身高可调（外观编辑器滑杆），超界 clamp ----
+{
+  const n1 = normalizeActorSpec({ body: { preset: 'female_slim', h: 1.9 } });
+  ok(n1.body.h === 1.9, 'body.h 应保留（实际 ' + n1.body.h + '）');
+  const n2 = normalizeActorSpec({ body: { h: 9 } });
+  ok(n2.body.h === 2.2, 'body.h 超界应 clamp 到 2.2（实际 ' + n2.body.h + '）');
+  const n3 = normalizeActorSpec({ body: { h: 'x' } });
+  ok(!('h' in n3.body) || n3.body.h === 1.0, 'body.h 非数值应回退（实际 ' + JSON.stringify(n3.body) + '）');
+}
+
 // ---- 7) 造型部分覆盖：sanitizeStyleOverride 只保留显式字段（评审 C#6） ----
 {
   const spec2 = await import('../actor-spec.js');
