@@ -124,6 +124,17 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   photorealistic live-action) used when casting an actor onto a role.
 
 ### Fixed
+- **Canvas crash when opening the AI actor library (React #130).** The
+  actor card wrapped its thumbnail element in a second `h()` call, passing
+  an element where a component type belongs — the canvas showed the error
+  banner instead of the library. Fixed and pinned by a type-legality probe
+  on both thumb branches.
+- **Group frames now follow their members.** Dragging, pushing or resizing
+  a member recomputes its group frame (pad 24, same as group creation) so
+  the frame always contains its nodes — expanding when a member moves out,
+  shrinking when members tighten up; collapsed groups are excluded. Dragging
+  the frame itself still moves everything together (member-relative
+  positions are locked), and the pushed-member path syncs frames too.
 - **Review-round fixes across AI actors and 3D-BOX.** The scene-script
   action is now actually reachable from the tool schema (`script` in the
   enum); the host executes scripts in a fresh `node:vm` context with string
