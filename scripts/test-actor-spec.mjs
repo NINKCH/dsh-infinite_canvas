@@ -98,6 +98,19 @@ const eq = (a, b, m) => ok(String(a) === String(b), m + '（实际：' + JSON.st
   ok(!('h' in n3.body) || n3.body.h === 1.0, 'body.h 非数值应回退（实际 ' + JSON.stringify(n3.body) + '）');
 }
 
+// ---- 6c) v2 真实角色字段：base/height/morphs/colors/showHair ----
+{
+  const v2 = normalizeActorSpec({ base: 'vitruvian', height: 9, showHair: false, morphs: { Happy: 0.5, Angry: 2, Bad: -1 }, colors: { skin: '#FF0000', hair: '#00ff00' } });
+  ok(v2.base === 'vitruvian', 'v2 base 应保留');
+  ok(v2.height === 2.1, 'v2 height 应 clamp 到 2.1（实际 ' + v2.height + '）');
+  ok(v2.morphs.Happy === 0.5 && v2.morphs.Angry === 1, 'morph 权重应 clamp 0..1');
+  ok(!('Bad' in v2.morphs), '≤0 的 morph 权重应丢弃');
+  ok(v2.colors.skin === '#ff0000' && v2.colors.bottom === '#ffffff', 'colors 应保留显式键、其余回退白色');
+  ok(v2.showHair === false, 'showHair=false 应保留');
+  const desc = describeActorSpec(v2);
+  ok(/身高/.test(desc) && /发色/.test(desc), 'v2 摘要应含身高/发色（' + desc + '）');
+}
+
 // ---- 7) 造型部分覆盖：sanitizeStyleOverride 只保留显式字段（评审 C#6） ----
 {
   const spec2 = await import('../actor-spec.js');

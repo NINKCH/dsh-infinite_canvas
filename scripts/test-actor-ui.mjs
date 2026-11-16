@@ -133,7 +133,7 @@ if (SEAM && Array.isArray(SEAM.OFFICIAL_SUBJECTS)) {
 // ---- 3) 源码级：缩略组件/卡片条件/改名/造型数 ----
 ok(/const ACTOR_THUMB_CACHE = new Map\(\);/.test(src), '缺 ActorThumb 进程级缓存');
 ok(/function ActorThumb\(\{ spec \}\)/.test(src), '缺 ActorThumb 组件');
-ok(/actorRenderThumbs\(spec && spec\.spec \? spec\.spec : spec, \{ views: \['front'\] \}\)/.test(src), 'ActorThumb 未走 actorRenderThumbs（首视图）');
+ok(/actorThumbUrl\(spec && spec\.spec \? spec\.spec : spec\)/.test(src), 'ActorThumb 未走 ActorKit 缩略图（actorThumbUrl）');
 ok(/s\.actor \? h\(ActorThumb, \{ spec: s\.actor \}\) : h\(SubjectThumb,/.test(src), '演员卡未按 s.actor 条件切换缩略');
 ok(/subjStylesN'\)\.replace\('\{n\}', String\(s\.actor\.styles\.length\)\)/.test(src), '卡片缺造型数展示（subjStylesN）');
 ok(src.includes("'subjTab': 'AI演员'") && src.includes("'subjOfficial': 'AI演员模板'"), 'zh 改名缺失（AI演员/AI演员模板）');
@@ -194,40 +194,48 @@ ok(src.includes("'subjStyleAdd'") && src.includes("'subjStyleDel'") && src.inclu
     const b = spec.describeActorSpec(fx);
     ok(a === b, 'client 摘要与 actor-spec.describeActorSpec 漂移（' + JSON.stringify(fx.body) + '：' + a + ' vs ' + b + '）');
   }
-  const base = { body: { preset: 'female_slim' }, skin: { tone: '#e3c39a', seed: 2 }, hair: { style: 'bob', color: '#c9ccd2' }, outfit: { top: 'jacket', bottom: 'pants', shoes: 'boots', colorway: { top: '#1d1f24', bottom: '#26282e', shoes: '#141519' } } };
-  const merged = SEAM.mergeActorOverride(base, { outfit: { top: 'coat', colorway: { top: '#20222a' } } });
-  ok(merged.outfit.top === 'coat', '合并应生效覆盖字段 top');
-  ok(merged.hair.style === 'bob', '只换上衣不得重置发型');
-  ok(merged.outfit.bottom === 'pants', '只换上衣不得重置下装');
-  ok(merged.outfit.shoes === 'boots', '只换上衣不得重置鞋');
-  ok(merged.outfit.colorway.bottom === '#26282e', '只换上衣配色不得重置下装配色');
+  const base = { base: 'vitruvian', height: 1.72, showHair: true, morphs: {}, colors: { skin: '#ffffff', hair: '#ffffff', top: '#ffffff', bottom: '#ffffff', shoes: '#ffffff' } };
+  const merged = SEAM.mergeActorOverride(base, { colors: { top: '#20222a' }, height: 1.8, morphs: { Smile_Lips_Closed: 0.4 } });
+  ok(merged.colors.top === '#20222a' && merged.height === 1.8 && merged.morphs.Smile_Lips_Closed === 0.4, '合并应生效覆盖字段');
+  ok(merged.colors.hair === '#ffffff', '只换上衣不得重置发色');
+  ok(merged.base === 'vitruvian', '合并不得丢 base');
+  ok(merged.showHair !== false, '合并不得重置发型开关');
+  ok(merged.colors.bottom === '#ffffff', '只换上衣配色不得重置下装配色');
 }
 
 // ---- 7) 外观编辑器（0.22）：实时预览/换装/捏脸/造型 diff/参考帧 + 柱子修复 ----
 {
   ok(/data-role': 'actor-editor'/.test(src), '缺外观编辑器（data-role actor-editor）');
-  ok(/function ActorPreview\(/.test(src) && /buildActorStage\(sp, \{/.test(src), '缺实时 3D 预览组件');
+  ok(/function ActorPreview\(/.test(src) && /createActorRenderer\(cv/.test(src), '缺实时 3D 预览组件（ActorKit 渲染器）');
   ok(/'data-role': 'actor-edit'/.test(src), '演员卡缺「调造型」入口');
   ok(/'data-role': 'actor-export-frames'/.test(src) && /readPixels/.test(src), '缺参考帧导出（readPixels 渲染）');
-  ok(/'data-role': 'actor-style-save'/.test(src) && /diffActorOverride\(baseOf\(\), draft\)/.test(src), '缺「另存为造型」diff 保存');
+  ok(/'data-role': 'actor-style-save'/.test(src) && /diffActorOverride\(base, draft\)/.test(src), '缺「另存为造型」diff 保存');
   // 柱子根因固定：缩略图渲染前必须加载 xbot
-  ok(/await loadModel\('xbot'\)\.catch\(\(\) => null\);\s*\/\/ 不加载模型/.test(src) || /await loadModel\('xbot'\)\.catch\(\(\) => null\);/.test(src), 'actorRenderThumbs 未加载 xbot（灰柱子回归）');
+  ok(/function loadActorPack\(/.test(src) && /parseActorGlb/.test(src), '缺 ActorKit 资产包加载（parseActorGlb）');
   // diff：只换上衣 → override 只含 outfit.top，不得带 hair/body
-  const base = { body: { preset: 'female_slim' }, hair: { style: 'bob', color: '#c9ccd2' }, outfit: { top: 'jacket', bottom: 'pants', shoes: 'boots', colorway: { top: '#1d1f24', bottom: '#26282e', shoes: '#141519' } } };
+  const base = { base: 'vitruvian', height: 1.72, showHair: true, morphs: { Happy: 0.2 }, colors: { skin: '#ffffff', hair: '#ffffff', top: '#ffffff', bottom: '#ffffff', shoes: '#ffffff' } };
   const next = JSON.parse(JSON.stringify(base));
-  next.outfit.top = 'coat';
+  next.colors.top = '#334455';
   const ov = SEAM.diffActorOverride(base, next);
-  ok(ov && ov.outfit && ov.outfit.top === 'coat', 'diff 应捕捉上装变化');
-  ok(ov && !ov.hair && !ov.body, 'diff 不得带上未变化的 hair/body');
-  ok(ov && !ov.outfit.bottom && !ov.outfit.shoes, 'diff 不得带上未变化的下装/鞋');
+  ok(ov && ov.colors && ov.colors.top === '#334455', 'diff 应捕捉上装乘色变化');
+  ok(ov && !ov.height && !ov.morphs && !ov.showHair, 'diff 不得带上未变化的身高/morph/发型开关');
   ok(SEAM.diffActorOverride(base, base) === null, '无变化时 diff 应返回 null');
-  const ovBody = SEAM.diffActorOverride(base, Object.assign({}, base, { body: { preset: 'female_slim', h: 1.9 } }));
-  ok(ovBody && ovBody.body && ovBody.body.h === 1.9, 'diff 应捕捉身高变化');
+  const ov2 = SEAM.diffActorOverride(base, Object.assign({}, base, { height: 1.9, morphs: { Happy: 0.2, Angry: 0.5 } }));
+  ok(ov2 && ov2.height === 1.9 && ov2.morphs && ov2.morphs.Angry === 0.5 && !('Happy' in ov2.morphs), 'diff 应捕捉身高与新 morph（未变化的 Happy 不重复）');
   // EMPTY 与 actor-spec 权威一致
   const specMod = await import('../actor-spec.js');
-  ok(JSON.stringify(SEAM.EMPTY_SPEC) === JSON.stringify(specMod.EMPTY_ACTOR_SPEC), 'client EMPTY_SPEC 与 actor-spec.EMPTY_ACTOR_SPEC 漂移');
+  ok(SEAM.EMPTY_SPEC.base === 'vitruvian' && SEAM.EMPTY_SPEC.height === 1.78 && SEAM.EMPTY_SPEC.colors && SEAM.EMPTY_SPEC.colors.skin === '#ffffff', 'client EMPTY_SPEC v2 字段不完整');
+  ok(specMod.EMPTY_ACTOR_SPEC.body && specMod.EMPTY_ACTOR_SPEC.hair, 'actor-spec 仍保留 legacy 默认字段（旧数据兼容）');
 }
 
+// ---- 8) ActorKit 真角色：morph 自动滑杆 / 预览 / 参考帧 ----
+{
+  ok(/actorMorphGroups\(pack\.morphNames\)/.test(src), '编辑器未从 GLB morph 名单自动分组');
+  ok(/'data-role': 'actor-morph-group'/.test(src), '缺 morph 分组容器');
+  ok(/createActorRenderer\(cv, \{ onTexture: draw \}\)/.test(src), '预览未接 ActorKit 渲染器（onTexture 重绘）');
+  ok(/'data-role': 'actor-export-frames'/.test(src) && /toDataURL\('image\/png'\)/.test(src), '参考帧导出未接 ActorKit');
+  ok(/actorRenderSpec\(/.test(src) && /height: sp\.height \|\| 1\.78/.test(src), '缺 v2 spec 推导/身高接线');
+}
 if (errs.length) {
   console.error('✘ actor-ui 测试未通过（' + errs.length + ' 项）');
   for (const e of errs) console.error('  - ' + e);

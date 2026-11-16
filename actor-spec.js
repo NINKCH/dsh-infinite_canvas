@@ -145,6 +145,20 @@ export function sanitizeStyleOverride(ov) {
     if (Object.keys(o).length) out.outfit = o;
   }
   if (Array.isArray(ov.accessories)) out.accessories = ov.accessories.filter(isObj).slice(0, 6).map(normAccessory);
+  // v2 造型覆盖（部分字段）
+  if (typeof ov.base === 'string' && ov.base.trim()) out.base = ov.base.trim().slice(0, 40);
+  if (Number.isFinite(+ov.height) && +ov.height > 0) out.height = clamp(ov.height, 1.2, 2.1, 1.78);
+  if (typeof ov.showHair === 'boolean') out.showHair = ov.showHair;
+  if (isObj(ov.morphs)) {
+    const mo = {};
+    for (const k of Object.keys(ov.morphs)) { const w = Number(ov.morphs[k]); if (Number.isFinite(w) && w >= 0) mo[k.slice(0, 64)] = Math.min(1, w); }
+    if (Object.keys(mo).length) out.morphs = mo;
+  }
+  if (isObj(ov.colors)) {
+    const co = {};
+    for (const k of ['skin', 'hair', 'top', 'bottom', 'shoes']) if (ov.colors[k] && HEX_RE.test(String(ov.colors[k]).trim())) co[k] = String(ov.colors[k]).trim().toLowerCase();
+    if (Object.keys(co).length) out.colors = co;
+  }
   return out;
 }
 /** 造型条目：{id, name, specOverride(部分字段)} */
@@ -158,7 +172,28 @@ const normStyle = (s, i) => ({
 export function normalizeActorSpec(spec) {
   const d = JSON.parse(JSON.stringify(EMPTY_ACTOR_SPEC));
   if (!isObj(spec)) return d;
-  // body
+  // ── v2：真实角色基底（ActorKit，0.22）──
+  if (typeof spec.base === 'string' && spec.base.trim()) {
+    d.base = spec.base.trim().slice(0, 40);
+    d.height = Number.isFinite(+spec.height) && +spec.height > 0 ? clamp(spec.height, 1.2, 2.1, 1.78) : 1.78;
+    d.showHair = spec.showHair !== false;
+    d.morphs = {};
+    if (isObj(spec.morphs)) {
+      let n = 0;
+      for (const k of Object.keys(spec.morphs)) {
+        if (n >= 64) break;
+        if (typeof k !== 'string' || !k) continue;
+        const w = Number(spec.morphs[k]);
+        if (!Number.isFinite(w) || w <= 0) continue;
+        d.morphs[k.slice(0, 64)] = Math.min(1, w);
+        n++;
+      }
+    }
+    const CD = { skin: '#ffffff', hair: '#ffffff', top: '#ffffff', bottom: '#ffffff', shoes: '#ffffff' };
+    d.colors = CD;
+    if (isObj(spec.colors)) for (const k of Object.keys(CD)) d.colors[k] = hexOr(spec.colors[k], CD[k]);
+  }
+  // body（legacy）
   if (isObj(spec.body)) {
     if (typeof spec.body.preset === 'string' && ACTOR_PRESET_IDS.includes(spec.body.preset)) d.body.preset = spec.body.preset;
     if (Number.isFinite(+spec.body.h) && +spec.body.h > 0) d.body.h = clamp(spec.body.h, 1.0, 2.2, 0);
@@ -219,6 +254,18 @@ export const EXPORT_STYLE_PRESETS = {
 /** 中文一句话摘要（工具输出/日志用）：体型 + 发型 + 服装（dress 优先于 bottom） */
 export function describeActorSpec(spec) {
   const n = normalizeActorSpec(spec);
+  if (n.base) {
+    const parts = [];
+    parts.push((Number(n.height) > 0 ? Number(n.height).toFixed(2) + 'm' : '1.78m') + ' 身高');
+    const tintZh = (h) => (String(h || '').toLowerCase() === '#ffffff' || !h ? '原色' : h);
+    const cs = n.colors || {};
+    parts.push('肤色 ' + tintZh(cs.skin));
+    parts.push('发色 ' + tintZh(cs.hair) + (n.showHair === false ? '（隐藏发型）' : ''));
+    parts.push('上装 ' + tintZh(cs.top));
+    const active = Object.keys(n.morphs || {}).filter((k) => Number(n.morphs[k]) > 0);
+    if (active.length) parts.push('表情/五官 ' + active.slice(0, 3).join('/') + (active.length > 3 ? '…' : ''));
+    return parts.join('，');
+  }
   const parts = [];
   parts.push((PRESET_ZH[n.body.preset] || n.body.preset) + '体型');
   if (n.face && Object.keys(n.face).length) parts.push('五官微调');

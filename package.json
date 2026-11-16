@@ -46,6 +46,7 @@
     "cordis.patch.yml",
     "locale/*.json",
     "assets/*/SKILL.md",
+    "assets/actors/*",
     "assets/support/*",
     "assets/director/*.js",
     "assets/director/models/*.json",

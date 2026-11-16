@@ -1191,6 +1191,11 @@ function revealCanvasInRight() {
       'subjStyleBase': '基准造型',
       'actorEdit': '调造型',
       'actorCatName': '名字',
+      'actorCatHeight2': '身高与体型',
+      'actorCatHair2': '发型',
+      'actorShowHair': '显示头发',
+      'actorColorSkin': '肤色（乘色）',
+      'actorTintHint': '颜色按乘色叠加：白色 = 保留贴图原色',
       'actorCatBody': '体型',
       'actorCatHeight': '身高',
       'actorCatShape': '身材',
@@ -2551,6 +2556,11 @@ function revealCanvasInRight() {
       'subjStyleBase': 'Base look',
       'actorEdit': 'Edit look',
       'actorCatName': 'Name',
+      'actorCatHeight2': 'Height & body',
+      'actorCatHair2': 'Hair',
+      'actorShowHair': 'Show hair',
+      'actorColorSkin': 'Skin (multiply)',
+      'actorTintHint': 'Colors multiply the texture: white keeps the original look',
       'actorCatBody': 'Body type',
       'actorCatHeight': 'Height',
       'actorCatShape': 'Proportions',
@@ -3798,6 +3808,8 @@ body[data-ds-dark-theme] .dshic-inline-input{border-color:var(--dsw-alias-border
 .dshic-actor-edit-cat{margin-bottom:10px;}
 .dshic-actor-edit-cat .dshic-field-label{display:block;margin-bottom:4px;}
 .dshic-actor-edit-cat .dshic-select,.dshic-actor-edit-cat .dshic-input{width:100%;}
+.dshic-actor-edit-cat[data-role="actor-morph-group"]{border-top:1px solid var(--dsw-alias-border-l1);padding-top:8px;}
+.dshic-actor-edit-cat[data-role="actor-morph-group"] .dshic-field-label{color:var(--dsw-alias-brand-primary);}
 .dshic-actor-slider{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dsw-alias-label-secondary);margin:2px 0;}
 .dshic-actor-slider input[type="range"]{flex:1;min-width:60px;}
 .dshic-actor-slider-val{width:38px;text-align:right;color:var(--dsw-alias-label-tertiary);}
@@ -5021,6 +5033,20 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
     const ACTOR_SHOES_ZH = { sneakers: '运动鞋', heels: '高跟鞋', boots: '靴子' };
     const ACTOR_PRESET_ZH = { male_standard: '男性·标准', female_standard: '女性·标准', male_teen: '少年', female_teen: '少女', male_child: '男童', female_child: '女童', male_slim: '男性·瘦削', female_slim: '女性·纤瘦', male_muscular: '硬汉', female_muscular: '女性·健美', male_plump: '男性·丰腴', female_plump: '女性·丰腴' };
     function describeActorSpecClient(spec) {
+      const spV2 = spec && typeof spec === 'object' ? spec : {};
+      if (spV2.base) {
+        const cs = spV2.colors || {};
+        const parts2 = [];
+        parts2.push((Number(spV2.height) > 0 ? Number(spV2.height).toFixed(2) + 'm' : '1.78m') + ' 身高');
+        const tintZh = (h) => (String(h || '').toLowerCase() === '#ffffff' || !h ? '原色' : h);
+        parts2.push('肤色 ' + tintZh(cs.skin));
+        parts2.push('发色 ' + tintZh(cs.hair) + (spV2.showHair === false ? '（隐藏发型）' : ''));
+        parts2.push('上装 ' + tintZh(cs.top));
+        const ms = spV2.morphs || {};
+        const active = Object.keys(ms).filter((k) => Number(ms[k]) > 0);
+        if (active.length) parts2.push('表情/五官 ' + active.slice(0, 3).join('/') + (active.length > 3 ? '…' : ''));
+        return parts2.join('，');
+      }
       const sp = spec && typeof spec === 'object' ? spec : {};
       const body = sp.body || {}, hair = sp.hair || {}, outfit = sp.outfit || {};
       const parts = [];
@@ -21774,7 +21800,8 @@ const DIRECTOR_KEY_HELP = [
       useEffect(() => {
         if (ACTOR_THUMB_CACHE.has(key)) return undefined;
         let alive = true;
-        actorRenderThumbs(spec && spec.spec ? spec.spec : spec, { views: ['front'] }).then((r) => {
+        actorThumbUrl(spec && spec.spec ? spec.spec : spec).then((u2) => {
+          const r = { ok: !!u2, views: u2 ? [{ dataUrl: u2 }] : [] };
           if (!alive) return;
           const u = r && r.ok && Array.isArray(r.views) && r.views[0] ? r.views[0].dataUrl : '';
           ACTOR_THUMB_CACHE.set(key, u);
@@ -21786,56 +21813,49 @@ const DIRECTOR_KEY_HELP = [
       return h('img', { src: url, alt: '', loading: 'lazy', draggable: false });
     }
     // ============================================================
-    // AI 演员外观编辑器（0.22）：永劫式捏脸换装——中央实时 3D 预览（可拖拽旋转/滚轮缩放），
-    // 左侧分类（体型/身高/身材/肤色/五官/发型/上装/下装/连衣裙/鞋/配色/造型），改哪项立即重建预览。
-    // 数据只写 spec（代码保证一致性）；造型另存为「部分覆盖」，导出参考帧供出图当锚点。
+    // AI 演员外观编辑器（0.22）：真实角色实时预览（拖拽转台/滚轮缩放）+ 真 morph 滑杆
+    // 左侧：名字/身高/肤色/发色/服装乘色/发型开关 + 五官表情滑杆（自动从 GLB morph 名单生成）
+    // 底部：保存 / 另存为造型 / 导出参考帧
     // ============================================================
     const EMPTY_ACTOR_SPEC_CLIENT = {
-      body: { preset: 'female_standard', shape: {} },
-      skin: { tone: '#c8956c', seed: 1 },
-      face: {},
+      base: 'vitruvian', height: 1.78, showHair: true, morphs: {},
+      colors: { skin: '#ffffff', hair: '#ffffff', top: '#ffffff', bottom: '#ffffff', shoes: '#ffffff' },
+      body: { preset: 'female_standard', shape: {} }, skin: { tone: '#c8956c', seed: 1 }, face: {},
       hair: { style: 'short', color: '#2b2118' },
       outfit: { top: 'tee', bottom: 'pants', shoes: 'sneakers', colorway: { top: '#3a4a5a', bottom: '#22262b', shoes: '#d8d4c8' } },
       accessories: [],
     };
-    const ACTOR_FACE_LABELS = [
-      ['faceWidth', '脸宽'], ['cheekbone', '颧骨'], ['noseBridge', '鼻梁'],
-      ['eyeSpacing', '眼距'], ['browBone', '眉骨'], ['jawLine', '下颌'],
-    ];
-    const ACTOR_PRESET_H_CLIENT = {
-      male_standard: 1.78, female_standard: 1.65, male_teen: 1.58, female_teen: 1.52,
-      male_child: 1.16, female_child: 1.14, male_slim: 1.80, female_slim: 1.68,
-      male_muscular: 1.82, female_muscular: 1.70, male_plump: 1.74, female_plump: 1.62,
-    };
-    /** 造型 diff：只保留相对 base 真正变化的字段（部分覆盖语义，应用时不重置未改项） */
+    /** 造型 diff（v2）：只保留相对 base 真正变化的字段（部分覆盖语义） */
     function diffActorOverride(base, next) {
       const b = base && typeof base === 'object' ? base : {};
       const n = next && typeof next === 'object' ? next : {};
       const ov = {};
-      if (b.hair || n.hair) {
-        const bh = b.hair || {}, nh = n.hair || {};
-        if (nh.style !== bh.style || nh.color !== bh.color) {
-          ov.hair = {};
-          if (nh.style !== bh.style) ov.hair.style = nh.style;
-          if (nh.color !== bh.color) ov.hair.color = nh.color;
-        }
-      }
-      if (b.outfit || n.outfit) {
-        const bo = b.outfit || {}, no = n.outfit || {};
-        const oo = {};
-        for (const k of ['top', 'bottom', 'dress', 'shoes']) if (no[k] !== bo[k]) oo[k] = no[k];
-        const bcw = bo.colorway || {}, ncw = no.colorway || {};
-        const cw = {};
-        for (const k of ['top', 'bottom', 'shoes']) if (ncw[k] !== bcw[k]) cw[k] = ncw[k];
-        if (Object.keys(cw).length) oo.colorway = cw;
-        if (Object.keys(oo).length) ov.outfit = oo;
-      }
-      const ba = JSON.stringify(b.accessories || []), na = JSON.stringify(n.accessories || []);
-      if (ba !== na) ov.accessories = JSON.parse(na);
-      if (JSON.stringify(b.body) !== JSON.stringify(n.body)) ov.body = JSON.parse(JSON.stringify(n.body || {}));
+      if (Number(n.height) > 0 && Number(n.height) !== Number(b.height)) ov.height = Number(n.height);
+      if ((n.showHair !== false) !== (b.showHair !== false)) ov.showHair = n.showHair !== false;
+      if (n.base && n.base !== b.base) ov.base = String(n.base);
+      const bm = b.morphs || {}, nm = n.morphs || {};
+      const mo = {};
+      for (const k of Object.keys(nm)) if (Number(nm[k]) > 0 && Number(nm[k]) !== Number(bm[k] || 0)) mo[k] = Number(nm[k]);
+      for (const k of Object.keys(bm)) if (Number(bm[k]) > 0 && !(Number(nm[k]) > 0)) mo[k] = 0;
+      if (Object.keys(mo).length) ov.morphs = mo;
+      const bc = b.colors || {}, nc = n.colors || {};
+      const co = {};
+      for (const k of ['skin', 'hair', 'top', 'bottom', 'shoes']) if (nc[k] && nc[k] !== bc[k]) co[k] = nc[k];
+      if (Object.keys(co).length) ov.colors = co;
       return Object.keys(ov).length ? ov : null;
     }
-    /** 实时 3D 预览：拖拽旋转（转台）、滚轮缩放；spec 变化即时重绘。 */
+    function mergeActorOverride(base, ov) {
+      const b = base && typeof base === 'object' ? base : {};
+      const o = ov && typeof ov === 'object' ? ov : {};
+      const out = JSON.parse(JSON.stringify(b));
+      if (Number(o.height) > 0) out.height = Number(o.height);
+      if (typeof o.showHair === 'boolean') out.showHair = o.showHair;
+      if (o.base) out.base = String(o.base);
+      if (o.morphs && typeof o.morphs === 'object') out.morphs = Object.assign({}, out.morphs || {}, o.morphs);
+      if (o.colors && typeof o.colors === 'object') out.colors = Object.assign({}, out.colors || {}, o.colors);
+      return out;
+    }
+    /** 实时 3D 预览：真实角色 GLB（贴图 + morph），拖拽转台、滚轮缩放。 */
     function ActorPreview({ spec, rotY, zoom, onRotate, onZoom, height }) {
       const cvRef = useRef(null);
       const stRef = useRef(null);
@@ -21848,43 +21868,36 @@ const DIRECTOR_KEY_HELP = [
         let alive = true;
         (async () => {
           try {
-            const E2 = await loadDirectorEngine();
-            if (!E2 || typeof E2.buildActorStage !== 'function') throw new Error('engine');
-            await loadModel('xbot').catch(() => null); // 不加载模型 = 盒子兜底（柱子）
+            const pack = await loadActorPack();
             if (!alive || !cvRef.current) return;
             const cv = cvRef.current;
-            const glr = E2.createDirectorGlRenderer(cv);
-            if (!glr) { setErr(T('actorPreviewFail')); return; }
-            stRef.current = { E2, glr, cv };
             const draw = () => {
               const st = stRef.current;
               if (!st) return;
-              const Eng = st.E2, g = st.glr, c = st.cv;
-              const W = Math.max(160, Math.round(c.clientWidth || 420));
-              const H = Math.max(200, Math.round(c.clientHeight || height || 520));
-              if (c.width !== W) c.width = W;
-              if (c.height !== H) c.height = H;
-              try {
-                g.resize(W, H);
-                const sp = specRef.current || {};
-                const hh = Number(sp.body && sp.body.h) > 0 ? Number(sp.body.h)
-                  : (ACTOR_PRESET_H_CLIENT[sp.body && sp.body.preset] || 1.72);
-                const z = Math.max(0.55, Math.min(2.4, Number(zoomRef.current) || 1));
-                const scene = Eng.buildActorStage(sp, {
-                  rotY: rotRef.current, views: ['front'],
-                  dist: hh * 1.55 * z, centerY: hh * 0.52,
-                });
-                scene.env = { bg: '#23272e', ground: '#2b2f37', grid: false, exposure: 1.05, groundInRender: true };
-                scene.lights = [{ id: 'k', dir: Eng.vNorm({ x: 0.45, y: -0.85, z: 0.3 }), color: '#ffffff', intensity: 1.15 }];
-                const live = typeof Eng.applyPlayhead === 'function' ? Eng.applyPlayhead(scene, 0) : scene;
-                g.draw(live, { selectedId: null, renderGround: true, renderOnly: true });
-              } catch { /* 单帧失败不拆预览 */ }
+              const W = Math.max(160, Math.round(cv.clientWidth || 420));
+              const H = Math.max(200, Math.round(cv.clientHeight || height || 520));
+              if (cv.width !== W) cv.width = W;
+              if (cv.height !== H) cv.height = H;
+              const sp = actorRenderSpec(specRef.current);
+              st.r.setState({
+                parts: pack.parts, textures: pack.textures,
+                weights: sp.morphs || {}, tints: sp.colors || {},
+                height: Number(sp.height) > 0 ? Number(sp.height) : 1.78,
+                showHair: sp.showHair !== false,
+              });
+              st.r.setRotation(Number(rotRef.current) || 0);
+              st.r.setZoom(Number(zoomRef.current) || 1);
+              st.r.draw();
             };
+            const r = pack.kit.createActorRenderer(cv, { onTexture: draw });
+            if (!r) { setErr(T('actorPreviewFail')); return; }
+            stRef.current = { r };
             drawRef.current = draw;
             draw();
-          } catch { if (alive) setErr(T('actorPreviewFail')); }
+            for (let i = 0; i < 8; i++) setTimeout(() => { if (alive) draw(); }, 180 * (i + 1));
+          } catch (e) { if (alive) setErr(String((e && e.message) || e)); }
         })();
-        return () => { alive = false; try { if (stRef.current) stRef.current.glr.dispose(); } catch { /* 忽略 */ } stRef.current = null; };
+        return () => { alive = false; try { if (stRef.current) stRef.current.r.dispose(); } catch { /* 忽略 */ } stRef.current = null; };
       }, []);
       useEffect(() => { drawRef.current(); }, [spec, rotY, zoom]);
       const dragRef = useRef(null);
@@ -21909,134 +21922,122 @@ const DIRECTOR_KEY_HELP = [
         h('div', { className: 'dshic-actor-preview-hint' }, T('actorRotateHint')),
       );
     }
-    /** 外观编辑器弹窗：左侧分类换装/捏脸，中央实时预览，底部保存/造型/导出参考帧。 */
+    /** 外观编辑器弹窗：真实角色 + 真 morph 滑杆 + 换色/发型 + 造型/参考帧。 */
     function ActorEditor({ subject, onClose }) {
-      const baseSpec = subject && subject.actor && subject.actor.spec ? subject.actor.spec : EMPTY_ACTOR_SPEC_CLIENT;
-      const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(baseSpec)));
+      const initSpec = () => {
+        const base = subject && subject.actor && subject.actor.spec ? actorRenderSpec(subject) : EMPTY_ACTOR_SPEC_CLIENT;
+        const merged = Object.assign({}, EMPTY_ACTOR_SPEC_CLIENT, base);
+        merged.colors = Object.assign({}, EMPTY_ACTOR_SPEC_CLIENT.colors, base.colors || {});
+        merged.morphs = Object.assign({}, base.morphs || {});
+        return merged;
+      };
+      const [draft, setDraft] = useState(initSpec);
       const [rotY, setRotY] = useState(0.55);
       const [zoom, setZoom] = useState(1);
       const [name, setName] = useState((subject && subject.name) || '');
       const [styleName, setStyleName] = useState('');
       const [msg, setMsg] = useState('');
+      const [groups, setGroups] = useState([]);
+      useEffect(() => {
+        let alive = true;
+        loadActorPack().then((pack) => { if (alive) setGroups(pack.kit.actorMorphGroups(pack.morphNames)); }).catch(() => {});
+        return () => { alive = false; };
+      }, []);
       const patch = (fn) => setDraft((d) => { const n = JSON.parse(JSON.stringify(d)); fn(n); return n; });
-      const sel = (value, pairs, onChange) => h('select', { className: 'dshic-select', value: String(value || ''), onChange: (e) => onChange(e.target.value) },
-        pairs.map(([v, l]) => h('option', { key: v, value: v }, l)));
       const slider = (label, value, min, max, step, onChange) => h('label', { className: 'dshic-actor-slider' },
         h('span', null, label),
         h('input', { type: 'range', min, max, step, value: String(Number(value) || 0), onChange: (e) => onChange(Number(e.target.value)) }),
         h('span', { className: 'dshic-actor-slider-val' }, Number(value || 0).toFixed(2)));
-      const color = (value, onChange) => h('input', { type: 'color', className: 'dshic-actor-color', value: String(value || '#888888'), onChange: (e) => onChange(e.target.value) });
+      const color = (label, value, onChange) => h('div', { className: 'dshic-actor-swatches' },
+        h('span', null, label),
+        h('input', { type: 'color', className: 'dshic-actor-color', value: String(value || '#ffffff'), onChange: (e) => onChange(e.target.value) }));
       const cat = (label, ...kids) => h('div', { className: 'dshic-actor-edit-cat' }, h('div', { className: 'dshic-field-label' }, label), ...kids);
-      const presetPairs = Object.keys(ACTOR_PRESET_ZH).map((k) => [k, ACTOR_PRESET_ZH[k]]);
-      const hairPairs = Object.keys(ACTOR_HAIR_ZH).map((k) => [k, ACTOR_HAIR_ZH[k]]);
-      const topPairs = Object.keys(ACTOR_TOP_ZH).map((k) => [k, ACTOR_TOP_ZH[k]]);
-      const bottomPairs = Object.keys(ACTOR_BOTTOM_ZH).map((k) => [k, ACTOR_BOTTOM_ZH[k]]);
-      const shoesPairs = Object.keys(ACTOR_SHOES_ZH).map((k) => [k, ACTOR_SHOES_ZH[k]]);
-      const dressPairs = [['', '（不穿连衣裙）']].concat(Object.keys(ACTOR_DRESS_ZH).map((k) => [k, ACTOR_DRESS_ZH[k]]));
-      const baseOf = () => (subject && subject.actor && subject.actor.spec) ? subject.actor.spec : EMPTY_ACTOR_SPEC_CLIENT;
       const subjectMeta = () => ({
         desc: (subject && subject.desc) || '', gender: (subject && subject.gender) || '',
         age: (subject && subject.age) || '', culture: (subject && subject.culture) || '',
         tags: (subject && subject.tags) || [], assetIds: (subject && subject.assetIds) || [],
         voiceAssetId: (subject && subject.voiceAssetId) || null,
       });
-      const saveActor = () => {
-        const nm = String(name || '').trim();
-        if (!nm) { setMsg(T('subjNameRequired')); return; }
+      const persist = (styles) => {
         const existing = loadSubjects().find((x) => x.id === (subject && subject.id));
-        const styles = (subject && subject.actor && Array.isArray(subject.actor.styles)) ? subject.actor.styles : [];
         upsertSubject({
           ...(existing || {}), ...subjectMeta(),
           id: existing ? existing.id : '',
-          name: nm,
+          name: String(name || (subject && subject.name) || '').trim() || String((subject && subject.name) || ''),
           actor: { spec: draft, styles },
         });
+      };
+      const saveActor = () => {
+        const nm = String(name || '').trim();
+        if (!nm) { setMsg(T('subjNameRequired')); return; }
+        persist((subject && subject.actor && Array.isArray(subject.actor.styles)) ? subject.actor.styles : []);
         toast(T('subjSaved'));
         onClose();
       };
       const saveStyle = () => {
         const sn = String(styleName || '').trim();
         if (!sn) { setMsg(T('actorStyleNamePh')); return; }
-        const ov = diffActorOverride(baseOf(), draft);
+        const base = subject && subject.actor && subject.actor.spec ? actorRenderSpec(subject) : EMPTY_ACTOR_SPEC_CLIENT;
+        const ov = diffActorOverride(base, draft);
         if (!ov) { setMsg(T('actorNoChange')); return; }
         const styles = (subject && subject.actor && Array.isArray(subject.actor.styles)) ? subject.actor.styles.slice() : [];
         if (styles.length >= 12) { setMsg(T('actorStyleLimit')); return; }
         styles.push({ id: 'style_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: sn.slice(0, 60), specOverride: ov });
-        const existing = loadSubjects().find((x) => x.id === (subject && subject.id));
-        upsertSubject({
-          ...(existing || {}), ...subjectMeta(),
-          id: existing ? existing.id : '',
-          name: String(name || (subject && subject.name) || '').trim() || (subject && subject.name) || '',
-          actor: { spec: draft, styles },
-        });
+        persist(styles);
         setStyleName('');
         setMsg(T('actorStyleSaved'));
       };
       const exportFrames = async () => {
         setMsg('');
         try {
-          const E2 = await loadDirectorEngine();
-          await loadModel('xbot').catch(() => null);
+          const pack = await loadActorPack();
           const W = 512, H = 768;
           const cv = document.createElement('canvas');
           cv.width = W; cv.height = H;
-          const glr = E2.createDirectorGlRenderer(cv);
-          if (!glr) throw new Error(T('actorPreviewFail'));
+          const r = pack.kit.createActorRenderer(cv);
+          if (!r) throw new Error(T('actorPreviewFail'));
           try {
-            glr.resize(W, H);
-            const sp = draft;
-            const hh = Number(sp.body && sp.body.h) > 0 ? Number(sp.body.h) : (ACTOR_PRESET_H_CLIENT[sp.body && sp.body.preset] || 1.72);
+            const sp = actorRenderSpec(draft);
+            r.setState({ parts: pack.parts, textures: pack.textures, weights: sp.morphs || {}, tints: sp.colors || {}, height: sp.height || 1.78, showHair: sp.showHair !== false });
+            r.setZoom(1.02);
+            await new Promise((res) => setTimeout(res, 600));
             const angles = [['front', 0], ['side', Math.PI / 2], ['back', Math.PI], ['threeQuarter', Math.PI / 4]];
-            for (const [nm, yaw] of angles) {
-              const scene = E2.buildActorStage(sp, { rotY: 0, views: ['front'], yaw, dist: hh * 1.6, centerY: hh * 0.52 });
-              scene.env = { bg: '#20242b', ground: '#2b2f37', grid: false, exposure: 1.05, groundInRender: true };
-              scene.lights = [{ id: 'k', dir: E2.vNorm({ x: 0.45, y: -0.85, z: 0.3 }), color: '#ffffff', intensity: 1.15 }];
-              glr.draw(E2.applyPlayhead(scene, 0), { selectedId: null, renderGround: true, renderOnly: true });
-              const gl = glr.gl || glr.glctx;
-              const px = new Uint8Array(W * H * 4);
-              gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
-              const c2 = document.createElement('canvas');
-              c2.width = W; c2.height = H;
-              const ctx = c2.getContext('2d');
-              const img = ctx.createImageData(W, H);
-              for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
-              ctx.putImageData(img, 0, 0);
+            for (const [nm, angle] of angles) {
+              r.setRotation(angle);
+              r.draw();
               const a = document.createElement('a');
-              a.href = c2.toDataURL('image/png');
+              a.href = cv.toDataURL('image/png');
               a.download = 'actor-' + String(name || 'actor').replace(/[^a-zA-Z0-9\u4e00-\u9fa5-]/g, '_') + '-' + nm + '.png';
               document.body.appendChild(a);
               a.click();
               a.remove();
             }
             setMsg(T('actorFramesDone'));
-          } finally { try { glr.dispose(); } catch { /* 忽略 */ } }
+          } finally { try { r.dispose(); } catch { /* 忽略 */ } }
         } catch (e) { setMsg(String((e && e.message) || e)); }
       };
       return h('div', { className: 'dshic-modal-overlay', onPointerDown: (e) => { if (e.target === e.currentTarget) onClose(); } },
         h('div', { className: 'dshic-modal dshic-actor-editor', 'data-role': 'actor-editor' },
           h('div', { className: 'dshic-actor-edit-left', 'data-role': 'actor-editor-left' },
             cat(T('actorCatName'), h('input', { className: 'dshic-input', value: name, onChange: (e) => setName(e.target.value), placeholder: T('subjName') })),
-            cat(T('actorCatBody'), sel(draft.body && draft.body.preset, presetPairs, (v) => patch((n) => { n.body = n.body || {}; n.body.preset = v; })),
-              slider(T('actorCatHeight'), (draft.body && draft.body.h) || ACTOR_PRESET_H_CLIENT[draft.body && draft.body.preset] || 1.72, 1.0, 2.2, 0.01, (v) => patch((n) => { n.body = n.body || {}; n.body.h = v; }))),
-            cat(T('actorCatShape'),
-              slider(T('shapeShoulder'), (draft.body && draft.body.shape && draft.body.shape.shoulder) || 0.95, 0.7, 1.4, 0.01, (v) => patch((n) => { n.body = n.body || {}; n.body.shape = n.body.shape || {}; n.body.shape.shoulder = v; })),
-              slider(T('shapeWaist'), (draft.body && draft.body.shape && draft.body.shape.waist) || 1.0, 0.5, 1.5, 0.01, (v) => patch((n) => { n.body = n.body || {}; n.body.shape = n.body.shape || {}; n.body.shape.waist = v; })),
-              slider(T('shapeHip'), (draft.body && draft.body.shape && draft.body.shape.hip) || 1.0, 0.7, 1.5, 0.01, (v) => patch((n) => { n.body = n.body || {}; n.body.shape = n.body.shape || {}; n.body.shape.hip = v; })),
-              slider(T('shapeMuscle'), (draft.body && draft.body.shape && draft.body.shape.muscle) || 0.2, 0, 1, 0.01, (v) => patch((n) => { n.body = n.body || {}; n.body.shape = n.body.shape || {}; n.body.shape.muscle = v; }))),
-            cat(T('actorCatSkin'), h('div', { className: 'dshic-actor-swatches' }, color(draft.skin && draft.skin.tone, (v) => patch((n) => { n.skin = n.skin || {}; n.skin.tone = v; })))),
-            cat(T('actorCatFace'), ...ACTOR_FACE_LABELS.map(([k, label]) => slider(label, (draft.face && draft.face[k]) || 0, -1, 1, 0.05, (v) => patch((n) => { n.face = n.face || {}; n.face[k] = v; })))),
-            cat(T('actorCatHair'),
-              sel(draft.hair && draft.hair.style, hairPairs, (v) => patch((n) => { n.hair = n.hair || {}; n.hair.style = v; })),
-              h('div', { className: 'dshic-actor-swatches' }, h('span', null, T('actorHairColor')), color(draft.hair && draft.hair.color, (v) => patch((n) => { n.hair = n.hair || {}; n.hair.color = v; })))),
-            cat(T('actorCatTop'), sel(draft.outfit && draft.outfit.top, topPairs, (v) => patch((n) => { n.outfit = n.outfit || {}; n.outfit.top = v; }))),
-            cat(T('actorCatBottom'),
-              sel(draft.outfit && draft.outfit.bottom, bottomPairs, (v) => patch((n) => { n.outfit = n.outfit || {}; n.outfit.bottom = v; })),
-              sel(draft.outfit && draft.outfit.dress, dressPairs, (v) => patch((n) => { n.outfit = n.outfit || {}; if (v) n.outfit.dress = v; else delete n.outfit.dress; }))),
-            cat(T('actorCatShoes'), sel(draft.outfit && draft.outfit.shoes, shoesPairs, (v) => patch((n) => { n.outfit = n.outfit || {}; n.outfit.shoes = v; }))),
+            cat(T('actorCatHeight2'), slider(T('actorCatHeight'), draft.height, 1.4, 2.0, 0.01, (v) => patch((n) => { n.height = v; }))),
+            cat(T('actorCatSkin'),
+              color(T('actorColorSkin'), draft.colors && draft.colors.skin, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.skin = v; })),
+              h('div', { className: 'dshic-hint' }, T('actorTintHint'))),
+            cat(T('actorCatHair2'),
+              h('label', { className: 'dshic-actor-slider' },
+                h('span', null, T('actorShowHair')),
+                h('input', { type: 'checkbox', checked: draft.showHair !== false, onChange: (e) => patch((n) => { n.showHair = e.target.checked; }) })),
+              color(T('actorHairColor'), draft.colors && draft.colors.hair, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.hair = v; }))),
             cat(T('actorCatColors'),
-              h('div', { className: 'dshic-actor-swatches' }, h('span', null, T('actorColorTop')), color(draft.outfit && draft.outfit.colorway && draft.outfit.colorway.top, (v) => patch((n) => { n.outfit = n.outfit || {}; n.outfit.colorway = n.outfit.colorway || {}; n.outfit.colorway.top = v; }))),
-              h('div', { className: 'dshic-actor-swatches' }, h('span', null, T('actorColorBottom')), color(draft.outfit && draft.outfit.colorway && draft.outfit.colorway.bottom, (v) => patch((n) => { n.outfit = n.outfit || {}; n.outfit.colorway = n.outfit.colorway || {}; n.outfit.colorway.bottom = v; }))),
-              h('div', { className: 'dshic-actor-swatches' }, h('span', null, T('actorColorShoes')), color(draft.outfit && draft.outfit.colorway && draft.outfit.colorway.shoes, (v) => patch((n) => { n.outfit = n.outfit || {}; n.outfit.colorway = n.outfit.colorway || {}; n.outfit.colorway.shoes = v; })))),
+              color(T('actorColorTop'), draft.colors && draft.colors.top, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.top = v; })),
+              color(T('actorColorBottom'), draft.colors && draft.colors.bottom, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.bottom = v; })),
+              color(T('actorColorShoes'), draft.colors && draft.colors.shoes, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.shoes = v; }))),
+            groups.map((g) => h('div', { key: g.id, className: 'dshic-actor-edit-cat', 'data-role': 'actor-morph-group' },
+              h('div', { className: 'dshic-field-label' }, g.zh),
+              g.items.map((it) => slider(it.zh, draft.morphs && draft.morphs[it.name] || 0, 0, 1, 0.02,
+                (v) => patch((n) => { n.morphs = n.morphs || {}; n.morphs[it.name] = v; })))))
+              ,
             cat(T('actorStyleSection'),
               (subject && subject.actor && Array.isArray(subject.actor.styles) && subject.actor.styles.length)
                 ? h('div', { className: 'dshic-actor-style-list' },
@@ -22062,6 +22063,7 @@ const DIRECTOR_KEY_HELP = [
         ),
       );
     }
+
     function SubjectsTab({ targetNodeId }) {
       const [tab, setTab] = useState('mine');
       const [q, setQ] = useState('');
@@ -23494,46 +23496,91 @@ const DIRECTOR_KEY_HELP = [
      * AI 演员三视图渲染（0.22）：buildActorStage 最小舞台 → GL 离屏渲染三机位 → JPEG dataUrl。
      * 仅浏览器可用（WebGL）；失败返回 {ok:false, error}，绝不静默。
      */
-    async function actorRenderThumbs(spec, opts) {
-      try {
-        const E2 = await loadDirectorEngine();
-        if (!E2 || typeof E2.buildActorStage !== 'function' || typeof E2.createDirectorGlRenderer !== 'function') {
-          return { ok: false, error: '引擎未就绪（缺少 buildActorStage/createDirectorGlRenderer）' };
-        }
-        // 关键：先加载角色模型包——否则 gltfAssetOf 为空走盒子兜底（「灰柱子」根因）
-        await loadModel('xbot').catch(() => null);
-        const scene = E2.buildActorStage(spec, opts);
-        const W = 384, H = 384;
-        const cv = document.createElement('canvas');
-        cv.width = W; cv.height = H;
-        const glr = E2.createDirectorGlRenderer(cv);
-        if (!glr) return { ok: false, error: 'WebGL 渲染器创建失败（浏览器不支持或被禁用）' };
-        const views = [];
-        try {
-          glr.resize(W, H);
-          for (const cam of scene.cameras) {
-            scene.activeCameraId = cam.id;
-            const live = typeof E2.applyPlayhead === 'function' ? E2.applyPlayhead(scene, 0) : scene;
-            glr.draw(live, { selectedId: null, renderGround: true, renderOnly: true });
-            const gl = glr.gl || glr.glctx;
-            if (!gl || typeof gl.readPixels !== 'function') return { ok: false, error: 'GL 上下文不可读' };
-            const px = new Uint8Array(W * H * 4);
-            gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
-            const c2 = document.createElement('canvas');
-            c2.width = W; c2.height = H;
-            const ctx = c2.getContext('2d');
-            const img = ctx.createImageData(W, H);
-            for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);
-            ctx.putImageData(img, 0, 0);
-            views.push({ view: cam.name, dataUrl: c2.toDataURL('image/jpeg', 0.86) });
-          }
-        } finally {
-          try { glr.dispose(); } catch { /* 忽略 */ }
-        }
-        return { ok: true, views };
-      } catch (e) {
-        return { ok: false, error: String((e && e.message) || e) || '渲染失败' };
+    // ============================================================
+    // ActorKit 客户端接线（0.22）：真实角色 GLB（CC0 基底）+ 贴图 + morph
+    //   - loadActorPack：拉取 body/head/hair 三个 GLB 并解析（模块级缓存）
+    //   - actorThumbUrl：共享离屏渲染器串行出缩略图（单 WebGL 上下文）
+    //   - actorRenderSpec：v2 spec 缺省时从旧字段推导（官方演员旧 spec 也能渲染）
+    // ============================================================
+    const ACTOR_KIT_REL = 'assets/actors/actor-kit.js';
+    let ACTOR_KIT_MOD = null;
+    async function loadActorKitModule() {
+      if (ACTOR_KIT_MOD) return ACTOR_KIT_MOD;
+      ACTOR_KIT_MOD = await import(pluginAssetUrl(ACTOR_KIT_REL));
+      return ACTOR_KIT_MOD;
+    }
+    let ACTOR_PACK_PROMISE = null;
+    function loadActorPack() {
+      if (ACTOR_PACK_PROMISE) return ACTOR_PACK_PROMISE;
+      ACTOR_PACK_PROMISE = (async () => {
+        const kit = await loadActorKitModule();
+        const loadOne = async (rel) => {
+          const r = await fetch(pluginAssetUrl(rel));
+          if (!r || !r.ok) throw new Error('演员资产加载失败：' + rel);
+          return kit.parseActorGlb(await r.arrayBuffer());
+        };
+        const [body, head, hair] = await Promise.all([
+          loadOne(kit.ACTOR_BASE_FILES.body), loadOne(kit.ACTOR_BASE_FILES.head), loadOne(kit.ACTOR_BASE_FILES.hair),
+        ]);
+        const textures = {};
+        for (const mat of Object.keys(kit.ACTOR_MATERIAL_TEXTURE)) textures[mat] = pluginAssetUrl(kit.ACTOR_TEXTURE_FILES[kit.ACTOR_MATERIAL_TEXTURE[mat]]);
+        return { kit, body, head, hair, parts: body.parts.concat(head.parts, hair.parts), morphNames: head.morphNames, textures };
+      })().catch((e) => { ACTOR_PACK_PROMISE = null; throw e; });
+      return ACTOR_PACK_PROMISE;
+    }
+    const ACTOR_KIT_THUMB_CACHE = new Map();
+    let ACTOR_THUMB_QUEUE = null;
+    function actorThumbUrl(spec) {
+      const key = JSON.stringify(spec || {});
+      if (ACTOR_KIT_THUMB_CACHE.has(key)) return Promise.resolve(ACTOR_KIT_THUMB_CACHE.get(key));
+      if (!ACTOR_THUMB_QUEUE) {
+        ACTOR_THUMB_QUEUE = (async () => {
+          const pack = await loadActorPack();
+          const cv = document.createElement('canvas');
+          cv.width = 240; cv.height = 340;
+          const r = pack.kit.createActorRenderer(cv);
+          return { pack, cv, r, chain: Promise.resolve() };
+        })();
       }
+      return ACTOR_THUMB_QUEUE.then((q) => {
+        const job = q.chain.then(async () => {
+          if (!q.r) throw new Error('渲染器不可用');
+          const sp = actorRenderSpec(spec);
+          q.r.setState({ parts: q.pack.parts, textures: q.pack.textures, weights: sp.morphs || {}, tints: sp.colors || {}, height: sp.height || 1.78, showHair: sp.showHair !== false });
+          q.r.setRotation(0.35);
+          q.r.setZoom(1.02);
+          q.r.draw();
+          await new Promise((res) => setTimeout(res, 500));
+          q.r.draw();
+          const url = q.cv.toDataURL('image/jpeg', 0.86);
+          ACTOR_KIT_THUMB_CACHE.set(key, url);
+          return url;
+        });
+        q.chain = job.catch(() => '');
+        return job.catch(() => '');
+      });
+    }
+    /** v2 spec 缺省 → 从 legacy 字段推导（身高/发色/服装色）；颜色转乘色（保持亮度） */
+    function actorRenderSpec(specOrSubject) {
+      const raw = specOrSubject && specOrSubject.actor && specOrSubject.actor.spec ? specOrSubject.actor.spec : (specOrSubject || {});
+      const sp = raw && typeof raw === 'object' ? raw : {};
+      if (sp.base) return sp;
+      const T = (hex) => {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+        if (!m) return '#ffffff';
+        const n = parseInt(m[1], 16);
+        const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+        const mx = Math.max(r, g, b) || 1;
+        const h = (v) => ('0' + Math.round(Math.min(255, (v / mx) * 235)).toString(16)).slice(-2);
+        return '#' + h(r) + h(g) + h(b);
+      };
+      const cw = (sp.outfit && sp.outfit.colorway) || {};
+      const h = Number(sp.height) > 0 ? Number(sp.height) : (ACTOR_PRESET_H_CLIENT[sp.body && sp.body.preset] || 1.72);
+      return {
+        base: 'vitruvian', height: h, showHair: sp.showHair !== false,
+        morphs: sp.morphs || {},
+        colors: { skin: '#ffffff', hair: T(sp.hair && sp.hair.color), top: T(cw.top), bottom: T(cw.bottom), shoes: T(cw.shoes) },
+      };
     }
     async function renderGltfThumb(assetId) {
       try {
@@ -26892,7 +26939,7 @@ const DIRECTOR_KEY_HELP = [
           // IC-01：下载侧扩展名判定的纯函数出口（供 scripts/test-download-ext.mjs 直接断言）
           window.__DSH_IC_MEDIA__ = { extForDownload };
           // 跨项目角色库：组件 + 数据层出口（供 test-panel-layout / test-subjects 直渲染与断言）
-          window.__DSH_IC_SUBJECTS__ = { SubjectsTab, normalizeSubject, loadSubjects, upsertSubject, removeSubject, OFFICIAL_SUBJECTS, EXPORT_STYLES: ACTOR_EXPORT_STYLES, describeActorSpec: describeActorSpecClient, mergeActorOverride, EMPTY_SPEC: EMPTY_ACTOR_SPEC_CLIENT, diffActorOverride, ActorEditor };
+          window.__DSH_IC_SUBJECTS__ = { SubjectsTab, normalizeSubject, loadSubjects, upsertSubject, removeSubject, OFFICIAL_SUBJECTS, EXPORT_STYLES: ACTOR_EXPORT_STYLES, describeActorSpec: describeActorSpecClient, mergeActorOverride, EMPTY_SPEC: EMPTY_ACTOR_SPEC_CLIENT, diffActorOverride, ActorEditor, actorRenderSpec };
           // 确定性图像工具：能力注册表 + 本地超分（供 scripts/test-image-tools.mjs 直接断言）
           window.__DSH_IC_IMGTOOLS__ = { IMAGE_TOOL_CAPS, imageToolCaps, upscaleImageBlob };
           // 工作流工具箱：保存/插入/资产重映射（供 scripts/test-workflows.mjs 真实执行）

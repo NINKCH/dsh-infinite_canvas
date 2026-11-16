@@ -152,6 +152,7 @@ const SUITE = [
   { name: 'test-image-field-retry.mjs', desc: '图片 API 字段校验型 400 自愈：识别函数口径（中英文 11 例+负例）+ generations 主路径已接入' },
   { name: 'test-addnode-column.mjs', desc: '建点布局强控制：一类型一列 / 碰撞下移 / 新类型起列 / 全图无重叠（nextNodePosClient + addNodeAt 收口）' },
   // --- AI 演员（0.22 Track A）---
+  { name: 'test-actor-kit.mjs', desc: 'ActorKit 真实角色：GLB 解析/morph 变形/材质贴图映射/身高/自动分组' },
   { name: 'test-actor-spec.mjs', desc: 'actorSpec schema：归一化/clamp/未知 id 回退/造型部分覆盖/三风格模板' },
   { name: 'test-actor-engine.mjs', desc: '演员外观层：分区槽/贴图确定性/五官形变/发型服装包围盒/preset/子对象 path+keys' },
   { name: 'test-actor-ui.mjs', desc: 'AI演员模板 UI：actor 透传/官方 6 演员/摘要移植一致/造型合并' },
