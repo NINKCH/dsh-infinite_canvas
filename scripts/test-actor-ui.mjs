@@ -123,6 +123,7 @@ if (SEAM && Array.isArray(SEAM.OFFICIAL_SUBJECTS)) {
     }
     if (Array.isArray(t.actor.styles)) {
       for (const st of t.actor.styles) ok(st && st.id && st.specOverride && typeof st.specOverride === 'object', t.id + ' 造型条目缺 id/specOverride');
+      ok(Array.isArray(t.actor.styles) && t.actor.styles.length >= 1, t.id + ' 官方演员应至少 1 套造型');
     }
   }
 }
@@ -142,8 +143,11 @@ ok(/async function applySubjectToCanvas\(subject, targetNodeId, opts\)/.test(src
 ok(/const styleId = opts && opts\.style && ACTOR_EXPORT_STYLES\[opts\.style\] \? opts\.style : 'live';/.test(src), 'style 缺省应回退 live');
 ok(/g\.data\.prompt = \(cur \? cur \+ ' ' : ''\) \+ mention \+ ' ' \+ styleText;/.test(src), '应把风格模板注入目标节点 prompt');
 ok(/if \(!ids\.length && !sub\.actor\) \{ toast\(T\('subjNoAssets'\)\); return 0; \}/.test(src), '无参考图早退应放过 AI 演员（actor 允许纯提示词注入）');
-ok(/applySubjectToCanvas\(s, targetNodeId \|\| '', \{ style: styleSel \}\)/.test(src), 'SubjectsTab 应用应传选中风格');
+ok(/applySubjectToCanvas\(s, targetNodeId \|\| '', \{ style: styleSel, actorSpec: mergedSpec \}\)/.test(src), 'SubjectsTab 应用应传选中风格与合并造型 spec');
 ok(/'data-role': 'actor-export-style'/.test(src), '缺导出风格选择器（data-role actor-export-style）');
+ok(/'data-role': 'actor-style-pick'/.test(src), '缺每演员造型选择器（data-role actor-style-pick）');
+ok(/mergeActorOverride\(s\.actor\.spec, pick\.specOverride\)/.test(src), '应用未按选中造型合并 spec');
+ok(src.includes("'subjNeedTarget'") && src.includes("'subjStyleBase'"), '缺 subjNeedTarget/subjStyleBase 词条');
 ok(/lsSet\('dsh-ic:actorStyle', e\.target\.value\)/.test(src), '风格选择应持久化到 localStorage');
 ok(src.includes("'subjStyleOnly'") && src.includes("'subjExportStyle'"), '缺 subjStyleOnly/subjExportStyle 词条（zh）');
 
@@ -164,6 +168,28 @@ ok(src.includes("'subjStyleAdd'") && src.includes("'subjStyleDel'") && src.inclu
     ok(a.labelZh === b.labelZh && a.labelEn === b.labelEn && a.anchor === b.anchor, id + ' label/anchor 与 actor-spec.js 漂移');
     ok(a.promptZh === b.promptZh && a.promptEn === b.promptEn, id + ' prompt 模板与 actor-spec.js 漂移');
   }
+}
+
+// ---- 6) 摘要/造型合并（评审修复）：client 移植与 actor-spec 一致；部分覆盖不重置 base ----
+{
+  const spec = await import('../actor-spec.js');
+  const fixtures = [
+    spec.EMPTY_ACTOR_SPEC,
+    { body: { preset: 'female_child' }, skin: { tone: '#e8c49e', seed: 44 }, hair: { style: 'ponytail', color: '#2e2620' }, outfit: { top: 'tee', bottom: 'shorts', shoes: 'sneakers', colorway: { top: '#e0b53f', bottom: '#3e4a5a', shoes: '#d8d4c8' } } },
+    { body: { preset: 'male_muscular' }, hair: { style: 'undercut', color: '#4a423a' }, outfit: { top: 'coat', bottom: 'jeans', shoes: 'boots', colorway: { top: '#5a4636', bottom: '#2e3440', shoes: '#3b2f26' } }, accessories: [{ partId: 'hat', attach: { to: 'c1', bone: 'Head' } }] },
+  ];
+  for (const fx of fixtures) {
+    const a = SEAM.describeActorSpec(fx);
+    const b = spec.describeActorSpec(fx);
+    ok(a === b, 'client 摘要与 actor-spec.describeActorSpec 漂移（' + JSON.stringify(fx.body) + '：' + a + ' vs ' + b + '）');
+  }
+  const base = { body: { preset: 'female_slim' }, skin: { tone: '#e3c39a', seed: 2 }, hair: { style: 'bob', color: '#c9ccd2' }, outfit: { top: 'jacket', bottom: 'pants', shoes: 'boots', colorway: { top: '#1d1f24', bottom: '#26282e', shoes: '#141519' } } };
+  const merged = SEAM.mergeActorOverride(base, { outfit: { top: 'coat', colorway: { top: '#20222a' } } });
+  ok(merged.outfit.top === 'coat', '合并应生效覆盖字段 top');
+  ok(merged.hair.style === 'bob', '只换上衣不得重置发型');
+  ok(merged.outfit.bottom === 'pants', '只换上衣不得重置下装');
+  ok(merged.outfit.shoes === 'boots', '只换上衣不得重置鞋');
+  ok(merged.outfit.colorway.bottom === '#26282e', '只换上衣配色不得重置下装配色');
 }
 
 if (errs.length) {

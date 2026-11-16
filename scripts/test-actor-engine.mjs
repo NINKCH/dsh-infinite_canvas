@@ -260,7 +260,31 @@ const ok = (c, m) => { if (!c) errs.push(m); };
   ok(!kidsU.some((k) => k.id === 'c4:hair') && !kidsU.some((k) => k.id === 'c4:top') && kidsU.some((k) => k.id === 'c4:bottom'), '未知发型/上装不生成子对象，已知下装照常');
 }
 
-// ---- 8) 预览舞台：单角色最小舞台 + 三机位（纯函数，Node 可用） ----
+// ---- 8) 部件空间合理性（评审 C#3）+ preset/path 接线（评审 #4/#5） ----
+{
+  const bodyY = (() => { let mn = Infinity, mx = -Infinity; for (let i = 1; i < asset.positions.length; i += 3) { const y = asset.positions[i]; if (y < mn) mn = y; if (y > mx) mx = y; } return { mn, mx }; })();
+  const hairPart = E.actorPartAsset(asset, E.buildHairPart(asset, 'long'));
+  const hairSk = E.skinModel(hairPart, 'idle', 0, null, null, {});
+  let hMin = Infinity, hMax = -Infinity;
+  for (let i = 1; i < hairSk.pos.length; i += 3) { const y = hairSk.pos[i]; if (y < hMin) hMin = y; if (y > hMax) hMax = y; }
+  ok(hMax <= bodyY.mx + 0.1, '头发最高点不得超出身体（' + hMax.toFixed(2) + ' vs ' + bodyY.mx.toFixed(2) + '）');
+  ok(hMin >= bodyY.mx - 0.9, '头发不应垂到身体远端（' + hMin.toFixed(2) + '）');
+  const teePart = E.actorPartAsset(asset, E.buildClothingPart(asset, 'tee'));
+  const teeSk = E.skinModel(teePart, 'idle', 0, null, null, {});
+  let tMin = Infinity, tMax = -Infinity;
+  for (let i = 1; i < teeSk.pos.length; i += 3) { const y = teeSk.pos[i]; if (y < tMin) tMin = y; if (y > tMax) tMax = y; }
+  ok(tMax <= bodyY.mx + 0.3 && tMin >= bodyY.mn - 0.3, '服装壳应落在身体范围附近（' + tMin.toFixed(2) + '..' + tMax.toFixed(2) + ' vs ' + bodyY.mn.toFixed(2) + '..' + bodyY.mx.toFixed(2) + '）');
+  const childStage = E.buildActorStage({ body: { preset: 'female_child' }, hair: { style: 'short' } });
+  const childOb = childStage.objects.find((o) => o.id === 'm1');
+  ok(childOb && childOb.typeId === 'f_child', 'actor.body.preset 应映射 typeId（实际 ' + (childOb && childOb.typeId) + '）');
+  ok(childOb && Math.abs(childOb.h - 1.14) < 0.01, 'actor.body.preset 应带预设身高（实际 ' + (childOb && childOb.h) + '）');
+  const pathStage = E.buildStageFromSpec({ characters: [{ id: 'p1', pos: { x: 0, z: 0 }, path: [{ x: 0, z: 0 }, { x: 3, z: 1 }], keys: [{ t: 0, x: 0, z: 0 }, { t: 2, x: 3, z: 1 }], actor: { hair: { style: 'bob' } } }] });
+  const pKid = pathStage.objects.find((o) => o.id === 'p1:hair');
+  ok(pKid && Array.isArray(pKid.path) && pKid.path.length === 2, '部件子对象应复制路径');
+  ok(pKid && Array.isArray(pKid.keys) && pKid.keys.length === 2, '部件子对象应复制关键帧');
+}
+
+// ---- 8b) 预览舞台：单角色最小舞台 + 三机位（纯函数，Node 可用） ----
 {
   const scene = E.buildActorStage({ hair: { style: 'bob' }, outfit: { top: 'tee', bottom: 'pants', shoes: 'sneakers' } });
   ok(scene && Array.isArray(scene.objects) && scene.objects.some((o) => o.id === 'm1'), '预览舞台应含角色 m1');

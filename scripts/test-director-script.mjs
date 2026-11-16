@@ -14,7 +14,7 @@ const errs = [];
 const ok = (c, m) => { if (!c) errs.push(m); };
 
 const GOOD = `
-stage.character('a', { pos: { x: 0, z: 0 }, clip: 'idle' });
+stage.character('a', { pos: { x: 0, z: 0 }, clip: 'idle', preset: 'female_slim', h: 1.66, pose: 'walk_a' });
 stage.character('b', { pos: { x: 2, z: 0 }, clip: 'walk' });
 stage.move('b', [{ x: 2, z: 0 }, { x: 4, z: 2 }], { mode: 'curve' });
 stage.prop('tree1', { assetId: 'xbot', pos: { x: -2, z: 1 } });
@@ -27,6 +27,7 @@ stage.duration(10);
   const r1 = E.runSceneScript(GOOD, { seed: 1 });
   ok(r1 && r1.ok === true && r1.spec, '正常脚本应编译成功（' + JSON.stringify(r1 && r1.errors) + '）');
   ok(r1.spec.characters.length === 2 && r1.spec.props.length === 1, 'spec 应含 2 角色 1 道具');
+  ok(r1.spec.characters[0].preset === 'female_slim' && r1.spec.characters[0].h === 1.66 && r1.spec.characters[0].pose === 'walk_a', 'character 应透传 preset/h/pose（评审 #14）');
   ok(r1.spec.duration === 10, 'duration 应为 10');
   ok(r1.spec.characters[1].path && r1.spec.characters[1].path.length === 2 && r1.spec.characters[1].pathMode === 'curve', 'move 应写路径');
   ok(Array.isArray(r1.spec.cameras) && r1.spec.cameras[0].id === 'cam1', 'camera 应进 spec.cameras');
@@ -84,15 +85,15 @@ stage.duration(10);
   ok((r.warnings || []).length >= 2, '编造应产生告警（实际 ' + (r.warnings || []).length + '）');
 }
 
-// ---- 6) API 错误收集：move 未知角色 / move 缺路径 ----
+// ---- 6) API 错误：收集后 ok:false，不产出 spec（错误不落盘） ----
 {
   const r = E.runSceneScript(`
     stage.move('ghost', [{ x: 0, z: 0 }, { x: 1, z: 1 }]);
     stage.character('a', {});
     stage.move('a', [{ x: 0, z: 0 }]);
   `, {});
-  ok(r && r.ok === true && r.errors.length === 2, 'API 错误应收集（未知角色 + 缺路径，实际 ' + JSON.stringify(r && r.errors) + '）');
-  ok(r.spec && r.spec.characters.length === 1, '错误不影响其余内容编译');
+  ok(r && r.ok === false && r.spec === null, 'API 错误应 ok:false 且不产出 spec');
+  ok(r.errors.length === 2, 'API 错误应收集（未知角色 + 缺路径，实际 ' + JSON.stringify(r && r.errors) + '）');
 }
 
 // ---- 7) keys 关键帧与 cameraMove 时序 ----
@@ -127,7 +128,7 @@ stage.duration(10);
     // 正常脚本端到端：编译 + 保存
     const pid = 'proj_script';
     const good = await ds.execute({ action: 'script', projectId: pid, seed: 1, script: `
-stage.character('a', { pos: { x: 0, z: 0 }, clip: 'idle' });
+stage.character('a', { pos: { x: 0, z: 0 }, clip: 'idle', preset: 'female_slim', h: 1.66, pose: 'walk_a' });
 stage.character('b', { pos: { x: 2, z: 0 } });
 stage.move('b', [{ x: 2, z: 0 }, { x: 4, z: 2 }]);
 stage.duration(9);
@@ -141,7 +142,24 @@ stage.duration(9);
     // 缺 script 参数
     const missing = await ds.execute({ action: 'script', projectId: pid }, {});
     ok(missing && missing.ok === false && /需要 script/.test(String(missing.text || missing.error || '')), '缺 script 应报错');
+    // ---- 评审 C#2：Host node:vm 安全（引擎黑名单不是边界） ----
+    const esc1 = await ds.execute({ action: 'script', projectId: pid, script: "stage.seed(global['pro'+'cess'].pid);" }, {});
+    ok(esc1 && esc1.ok === false, 'global.process 逃逸必须被 vm 拒绝');
+    const esc2 = await ds.execute({ action: 'script', projectId: pid, script: "({}).constructor.constructor('return this')();" }, {});
+    ok(esc2 && esc2.ok === false, 'constructor.constructor 字符串代码生成必须被 vm 拒绝');
+    const esc3 = await ds.execute({ action: 'script', projectId: pid, script: 'const g = \\u0067lobal; stage.seed(g);' }, {});
+    ok(esc3 && esc3.ok === false, 'Unicode 转义 global 必须失败');
+    const t0 = Date.now();
+    const slow = await ds.execute({ action: 'script', projectId: pid, script: 'for (let i = 0; i < 1e12; i++) {}' }, {});
+    ok(slow && slow.ok === false, '巨型同步循环必须被 vm 超时打断');
+    ok(Date.now() - t0 < 8000, '超时必须在数秒内返回（实际 ' + (Date.now() - t0) + 'ms）');
+    const many = 'stage.character("c", {});'.repeat(70);
+    const cap = await ds.execute({ action: 'script', projectId: pid, script: many }, {});
+    ok(cap && cap.ok === false && /上限/.test((cap.errors || []).join('')), '角色数超上限应拒绝');
+    const noCam = await ds.execute({ action: 'script', projectId: pid, script: 'stage.character("solo", { pos: { x: 0, z: 0 } });' }, {});
+    ok(noCam && noCam.ok === true && Array.isArray(noCam.spec.cameras) && noCam.spec.cameras.length >= 1, '无机位脚本应自动补默认机位');
     // help 文案提到 script
+
     const h = await ds.execute({ action: 'help' }, {});
     ok(h && h.ok === true, 'help 可用');
 

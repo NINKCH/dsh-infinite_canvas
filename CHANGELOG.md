@@ -17,15 +17,19 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   resolver, so both reference paths behave identically.
 - **3D-BOX previz can now be written as game-style scene code.**
   `canvas_director_stage action=script` accepts a scene script against a
-  restricted `stage` API (character/move/prop/camera/duration/seed) —
+  restricted `stage` API (character/move/prop/camera/duration/seed —
+  character takes height/pose/preset, props take preset/parts) —
   choreography, multi-character timing and precise beats are expressed in
-  code instead of keyframe tables. The sandbox allows only the stage API
-  (network/DOM/process identifiers and unbounded loops are rejected before
-  execution, 64KB cap), filters unregistered assetIds against the catalog
-  with warnings, and compiles every run back into a stage spec through the
-  existing build pipeline — same source + same seed is byte-identical.
-  The one-line brief path stays for quick blocking; use script when timing
-  precision matters.
+  code instead of keyframe tables. The host executes scripts in a fresh
+  `node:vm` context (only the stage API, string code generation disabled,
+  hard 2s timeout) — unbounded loops are rejected up front and any runaway
+  script is killed by the timeout; per-kind caps (64 characters / 128 props
+  / 16 cameras) bound memory, and API errors abort the run instead of
+  saving a partial stage. Unregistered assetIds are filtered against the
+  catalog with warnings, a default camera is added when none is declared,
+  and every run compiles back into a stage spec through the existing build
+  pipeline — same source + same seed is byte-identical. The one-line brief
+  path stays for quick blocking; use script when timing precision matters.
 - **AI actors: the wardrobe — style variants per actor.** A new
   `canvas_actor_style` tool manages the style library of a stored actor
   (add with an override spec, rename, remove, apply) with a hard cap of 12

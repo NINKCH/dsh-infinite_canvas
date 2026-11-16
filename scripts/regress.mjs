@@ -151,6 +151,13 @@ const SUITE = [
   { name: 'test-mode-preset.mjs', desc: '媒体创作模式预设：patch 结构/挂载数量/旧包名清零/persona 完整性 + 工作坊技能 + skills.js 快照可达' },
   { name: 'test-image-field-retry.mjs', desc: '图片 API 字段校验型 400 自愈：识别函数口径（中英文 11 例+负例）+ generations 主路径已接入' },
   { name: 'test-addnode-column.mjs', desc: '建点布局强控制：一类型一列 / 碰撞下移 / 新类型起列 / 全图无重叠（nextNodePosClient + addNodeAt 收口）' },
+  // --- AI 演员（0.22 Track A）---
+  { name: 'test-actor-spec.mjs', desc: 'actorSpec schema：归一化/clamp/未知 id 回退/造型部分覆盖/三风格模板' },
+  { name: 'test-actor-engine.mjs', desc: '演员外观层：分区槽/贴图确定性/五官形变/发型服装包围盒/preset/子对象 path+keys' },
+  { name: 'test-actor-ui.mjs', desc: 'AI演员模板 UI：actor 透传/官方 6 演员/摘要移植一致/造型合并' },
+  { name: 'test-actor-tools.mjs', desc: 'canvas_actor_* 工具契约：render/draft/save/list/style/图片诚实失败' },
+  // --- 3D-BOX 场景脚本（0.22 Track B）---
+  { name: 'test-director-script.mjs', desc: '场景脚本：Host vm 安全/超时/上限/白名单/确定性/action=script/brief 参考图' },
 ];
 
 const SKIP_MARKERS = [/跳过/, /\bSKIP\b/i, /缺前置/, /未找到.*canvas\.db/];

@@ -69,7 +69,7 @@ const PRESET_ZH = {
 };
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-const clamp = (v, lo, hi) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : lo);
+const clamp = (v, lo, hi, def) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : (Number.isFinite(def) ? def : 0));
 const hexOr = (v, fallback) => (typeof v === 'string' && HEX_RE.test(v.trim()) ? v.trim().toLowerCase() : fallback);
 
 /** 结构级校验（归一化之前的守门：类型错了直接拒，数值问题交给 normalize；段落允许缺省——草稿可部分填写） */
@@ -90,7 +90,7 @@ export function validateActorSpec(spec) {
 const clampFace = (face) => {
   const out = {};
   for (const k of Object.keys(ACTOR_FACE_PARAMS)) {
-    if (face && face[k] !== undefined) out[k] = clamp(face[k], -1, 1);
+    if (face && face[k] !== undefined) out[k] = clamp(face[k], -1, 1, 0);
   }
   return out;
 };
@@ -118,11 +118,40 @@ const normAccessory = (a, i) => {
   };
 };
 
-/** 造型条目：{id, name, specOverride}——specOverride 走同一 normalize（应用时只取 hair/outfit/accessories/colorway 浅覆盖） */
+/**
+ * 造型覆盖（部分字段）：只做类型/域校验，绝不补默认值——应用时按字段浅合并 base，
+ * 否则「只换上衣」会把发型/下装/鞋/配色一起重置成默认（评审 C#6）。
+ */
+export function sanitizeStyleOverride(ov) {
+  const out = {};
+  if (!isObj(ov)) return out;
+  if (isObj(ov.hair)) {
+    const h = {};
+    if (HAIR_IDS.includes(ov.hair.style)) h.style = ov.hair.style;
+    if (typeof ov.hair.color === 'string' && HEX_RE.test(ov.hair.color.trim())) h.color = ov.hair.color.trim().toLowerCase();
+    if (Object.keys(h).length) out.hair = h;
+  }
+  if (isObj(ov.outfit)) {
+    const o = {};
+    if (TOP_IDS.includes(ov.outfit.top)) o.top = ov.outfit.top;
+    if (BOTTOM_IDS.includes(ov.outfit.bottom)) o.bottom = ov.outfit.bottom;
+    if (DRESS_IDS.includes(ov.outfit.dress)) o.dress = ov.outfit.dress;
+    if (SHOES_IDS.includes(ov.outfit.shoes)) o.shoes = ov.outfit.shoes;
+    if (isObj(ov.outfit.colorway)) {
+      const cw = {};
+      for (const k of ['top', 'bottom', 'shoes']) if (typeof ov.outfit.colorway[k] === 'string' && HEX_RE.test(ov.outfit.colorway[k].trim())) cw[k] = ov.outfit.colorway[k].trim().toLowerCase();
+      if (Object.keys(cw).length) o.colorway = cw;
+    }
+    if (Object.keys(o).length) out.outfit = o;
+  }
+  if (Array.isArray(ov.accessories)) out.accessories = ov.accessories.filter(isObj).slice(0, 6).map(normAccessory);
+  return out;
+}
+/** 造型条目：{id, name, specOverride(部分字段)} */
 const normStyle = (s, i) => ({
   id: typeof s.id === 'string' && s.id ? s.id : ('style_' + (i + 1)),
   name: typeof s.name === 'string' && s.name.trim() ? s.name.trim().slice(0, 60) : ('造型' + (i + 1)),
-  specOverride: normalizeActorSpec(isObj(s.specOverride) ? s.specOverride : {}),
+  specOverride: sanitizeStyleOverride(s.specOverride),
 });
 
 /** 归一化：未知 id 回退默认、数值 clamp、未知键丢弃、上限截断——AI 编造在这里被拦截 */
@@ -136,7 +165,7 @@ export function normalizeActorSpec(spec) {
       for (const k of Object.keys(BODY_SHAPE_DOMAIN)) {
         if (spec.body.shape[k] !== undefined) {
           const [lo, hi] = BODY_SHAPE_DOMAIN[k];
-          d.body.shape[k] = Math.round(clamp(spec.body.shape[k], lo, hi) * 1000) / 1000;
+          d.body.shape[k] = Math.round(clamp(spec.body.shape[k], lo, hi, 0) * 1000) / 1000;
         }
       }
     }

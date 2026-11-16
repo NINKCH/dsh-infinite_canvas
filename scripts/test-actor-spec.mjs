@@ -49,6 +49,11 @@ const eq = (a, b, m) => ok(String(a) === String(b), m + '（实际：' + JSON.st
   // 非法 attach：缺 bone 回退默认挂头
   const n2 = normalizeActorSpec({ accessories: [{ partId: 'hat' }] });
   ok(n2.accessories[0].attach && n2.accessories[0].attach.bone === 'Head', '配饰缺 attach 应回退挂 Head');
+  // 非数值回退默认（评审 #17：此前 'wide' → clamp 到下界 -1 极窄脸）
+  const nWide = normalizeActorSpec({ face: { faceWidth: 'wide', noseBridge: NaN } });
+  ok(nWide.face.faceWidth === 0 && nWide.face.noseBridge === 0, '非数值五官参数应回退 0（实际：' + JSON.stringify(nWide.face) + '）');
+  const nShapeBad = normalizeActorSpec({ body: { shape: { bust: 'big' } } });
+  ok(!('bust' in nShapeBad.body.shape) || nShapeBad.body.shape.bust === 0, '非数值体型参数应回退 0');
   // null 安全
   const n3 = normalizeActorSpec(null);
   ok(n3 && n3.hair && n3.outfit, 'normalizeActorSpec(null) 应返回默认 spec');
@@ -81,6 +86,18 @@ const eq = (a, b, m) => ok(String(a) === String(b), m + '（实际：' + JSON.st
   ok(EXPORT_STYLE_PRESETS.anime2d.labelZh.indexOf('2D') >= 0, 'anime2d 中文标签应含「2D」');
   ok(EXPORT_STYLE_PRESETS.model3d.labelZh.indexOf('3D') >= 0, 'model3d 中文标签应含「3D」');
   ok(EXPORT_STYLE_PRESETS.live.labelZh.indexOf('写实') >= 0, 'live 中文标签应含「写实」');
+}
+
+// ---- 7) 造型部分覆盖：sanitizeStyleOverride 只保留显式字段（评审 C#6） ----
+{
+  const spec2 = await import('../actor-spec.js');
+  const ov = spec2.sanitizeStyleOverride({ outfit: { top: 'coat', colorway: { top: '#20222a' } }, bogus: 1 });
+  ok(ov.outfit && ov.outfit.top === 'coat', 'override 应保留 top');
+  ok(!ov.hair, '未覆盖的 hair 不得出现在 override 里（否则应用时重置 base）');
+  ok(!ov.outfit.bottom && !ov.outfit.shoes, '未覆盖的 bottom/shoes 不得出现');
+  ok(ov.outfit.colorway && ov.outfit.colorway.top === '#20222a' && !ov.outfit.colorway.bottom, 'colorway 只保留显式键');
+  const ov2 = spec2.sanitizeStyleOverride({ hair: { style: 'dragonHorn', color: '#zzz' } });
+  ok(!ov2.hair, '未知发型/非法色不得进入 override');
 }
 
 if (errs.length) {

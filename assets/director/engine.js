@@ -1,4 +1,4 @@
-export const ENGINE_VERSION = 'explorer-2';  // 改引擎必递增：client 靠它提示用户刷新页面  // 改引擎必递增：client 靠它提示用户刷新页面
+export const ENGINE_VERSION = 'explorer-3';  // 改引擎必递增：client 靠它提示用户刷新页面  // 改引擎必递增：client 靠它提示用户刷新页面
 /**
  * 3D 导演台引擎（独立 ES 模块，零依赖）。
  *
@@ -2162,25 +2162,27 @@ function actorDominantBone(asset) {
 
 /** 头部 bind 姿态参考：Head 与 HeadTop_End 的 bind 世界平移（沿 parent 链累计局部 t） */
 function actorHeadBindFrame(asset) {
-  const find = (re) => asset.bones.findIndex((b) => re.test(String(b.name || '')));
-  const hi = find(/mixamorig:Head$/i), ti = find(/HeadTop_End/i);
+  const hi = asset.bones.findIndex((b) => /Head$/i.test(String(b.name || '').replace(/^mixamorig[:_]?/i, '')));
   if (hi < 0) return null;
-  const worldOf = (bi) => {
-    let x = 0, y = 0, z = 0;
-    let cur = bi;
-    const guard = new Set();
-    while (cur >= 0 && cur < asset.bones.length && !guard.has(cur)) {
-      guard.add(cur);
-      const t = asset.bones[cur].t;
-      if (t) { x += t[0]; y += t[1]; z += t[2]; }
-      cur = Number.isFinite(asset.bones[cur].parent) ? asset.bones[cur].parent : -1;
-    }
-    return { x, y, z };
-  };
-  const head = worldOf(hi);
-  const top = ti >= 0 ? worldOf(ti) : null;
-  if (!head) return null;
-  return { head, top: top || { x: head.x, y: head.y + 14, z: head.z }, headIdx: hi };
+  // 头区顶点（主导骨骼 head/eye）在 bind 的米制包围盒：与身体顶点同一坐标空间，避开骨骼厘米换算
+  const nv = asset.positions.length / 3;
+  const J = asset.joints, W = asset.weights, bones = asset.bones;
+  let mnX = Infinity, mxX = -Infinity, mnY = Infinity, mxY = -Infinity, mnZ = Infinity, mxZ = -Infinity, n = 0;
+  for (let v = 0; v < nv; v++) {
+    let bi = -1, bw = 0;
+    for (let k = 0; k < 4; k++) { const w = W[v * 4 + k]; if (w > bw) { bw = w; bi = J[v * 4 + k]; } }
+    if (bi < 0 || bi >= bones.length) continue;
+    const nm = String(bones[bi].name || '').replace(/^mixamorig[:_]?/i, '').toLowerCase();
+    if (!/head|eye/.test(nm)) continue;
+    const x = asset.positions[v * 3], y = asset.positions[v * 3 + 1], z = asset.positions[v * 3 + 2];
+    if (x < mnX) mnX = x; if (x > mxX) mxX = x;
+    if (y < mnY) mnY = y; if (y > mxY) mxY = y;
+    if (z < mnZ) mnZ = z; if (z > mxZ) mxZ = z;
+    n++;
+  }
+  if (n < 8) return null;
+  const cx = (mnX + mxX) / 2, cz = (mnZ + mxZ) / 2;
+  return { head: { x: cx, y: mnY, z: cz }, top: { x: cx, y: mxY, z: cz }, headIdx: hi, rx: (mxX - mnX) / 2, rz: (mxZ - mnZ) / 2, h: (mxY - mnY) };
 }
 
 /** 几何工具：球带环条带生成（帽体/垂条/发髻通用） */
@@ -2240,7 +2242,7 @@ function actorShellFromRegion(asset, domNames, regionRe, thickness, flare) {
   const weights = new Float32Array(map.size * 4);
   for (const [v, nv2] of map) {
     const t = (asset.positions[v * 3 + 1] - mnY) / span;
-    const th = thickness * (1 + (flare || 0) * (1 - t));
+    const th = thickness * 0.01 * (1 + (flare || 0) * (1 - t)); // 目录值以厘米计
     for (let k = 0; k < 3; k++) {
       positions[nv2 * 3 + k] = asset.positions[v * 3 + k] + asset.normals[v * 3 + k] * th;
       normals[nv2 * 3 + k] = asset.normals[v * 3 + k];
@@ -2264,10 +2266,9 @@ export function buildHairPart(asset, styleId) {
   if (!style) throw new Error('未知发型 id: ' + styleId);
   const f = actorHeadBindFrame(asset);
   if (!f) throw new Error('资产缺少 Head 骨，无法生成发型');
-  const ax = f.top.y - f.head.y;
-  const R = Math.max(2.5, Math.abs(ax) * 0.62);
+  const R = Math.max(0.08, Math.min(f.rx || 0.11, f.rz || 0.11) * 1.12);
   const cx = f.head.x, cz = f.head.z;
-  const scalpY = f.head.y + Math.abs(ax) * 0.55;
+  const scalpY = f.head.y + (f.h || 0.22) * 0.55;
   const seg = 14;
   const cap = (capAngle, radiusK, noise) => {
     const rings = [];
@@ -2324,6 +2325,7 @@ export function actorPartAsset(base, geo) {
     positions: geo.positions, normals: geo.normals, indices: geo.indices,
     joints: geo.joints, weights: geo.weights,
     bones: base.bones, nodes: base.nodes, animations: base.animations,
+    parentOfAll: base.parentOfAll,
     clipByName: base.clipByName, tris: geo.indices.length / 3,
     rawHeight: (Number.isFinite(mn) && mx > mn) ? (mx - mn) : base.rawHeight,
   };
@@ -2408,6 +2410,15 @@ function actorAppendPartObjects(objects, baseId, ob, actorSpec) {
     };
     if (ob.scale) kid.scale = { x: ob.scale.x, y: ob.scale.y, z: ob.scale.z };
     if (ob.path) { kid.path = ob.path; kid.pathOrigin = ob.pathOrigin; kid.pathMode = ob.pathMode; if (ob.pathFace === false) kid.pathFace = false; }
+    if (ob.keys) kid.keys = ob.keys;
+    if (ob.poseAnim) kid.poseAnim = ob.poseAnim;
+    if (ob.poseKeys) kid.poseKeys = ob.poseKeys;
+    if (ob.clips) kid.clips = ob.clips;
+    if (ob.locomotion) kid.locomotion = ob.locomotion;
+    if (ob.poseId) kid.poseId = ob.poseId;
+    if (ob.bonePose) kid.bonePose = ob.bonePose;
+    if (ob.skinning) kid.skinning = ob.skinning;
+    if (ob.actorShape) kid.actorShape = ob.actorShape;
     objects.push(kid);
   }
 }
@@ -2447,24 +2458,20 @@ export function buildActorStage(actorSpec, opts) {
 //   - 白名单：assetId 必须已注册（gltfAssetIds），未知回退 xbot / 移除并告警（与 edit 白名单同语义）。
 //   - 产物 spec 再走 buildStageFromSpec 编译校验；同 src 同 seed 逐字节确定。
 // ============================================================
-export function runSceneScript(src, opts) {
+/**
+ * 场景脚本 API 构建器（0.22）：纯收集器，零执行能力——只把脚本调用收进 ops。
+ *   Host 执行策略在 index.js（node:vm + codeGeneration 禁用 + timeout）；
+ *   浏览器/测试用下方 runSceneScript（new Function，黑名单仅 UX 提示，非安全边界）。
+ *   上限：角色 64 / 道具 128 / 机位 16；无机位时自动补默认机位。
+ */
+export function createSceneScriptApi(opts) {
   const o = opts || {};
   const errors = [];
   const warnings = [];
-  const source = String(src || '');
-  if (source.length > 65536) return { ok: false, errors: ['脚本超过 64KB 上限（当前 ' + source.length + ' 字符）'], warnings };
-  if (/while\s*\(\s*(true|1)\s*\)|for\s*\(\s*;;\s*\)|do\s*\{[\s\S]*\}\s*while\s*\(\s*(true|1)\s*\)/.test(source)) {
-    return { ok: false, errors: ['脚本包含无界循环（while(true)/for(;;)）——预演脚本必须有限'] , warnings };
-  }
-  // 标识符黑名单（剥注释后扫描）：new Function 会继承全局作用域，网络/DOM/进程面必须显式封死
-  const codeOnly = source.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
-  const forbidden = codeOnly.match(/\b(fetch|XMLHttpRequest|document|window|globalThis|self|top|parent|eval|Function|require|process|import|importScripts|localStorage|indexedDB|WebSocket|Worker|URL)\b/g);
-  if (forbidden) {
-    return { ok: false, errors: ['脚本包含禁用标识符：' + [...new Set(forbidden)].join(', ') + '（沙箱只开放 stage API）'], warnings };
-  }
   const seed = { value: Number(o.seed) >= 1 ? Math.floor(Number(o.seed)) : 1 };
   const dur = { value: Number(o.duration) > 0 ? Math.min(180, Number(o.duration)) : 8 };
   const clampDur = (v) => (Number(v) > 0 ? Math.min(180, Number(v)) : dur.value);
+  const CAP = { characters: 64, props: 128, cameras: 16 };
   const chars = [];
   const props = [];
   const cams = [];
@@ -2472,16 +2479,28 @@ export function runSceneScript(src, opts) {
     character(id, conf) {
       const cid = String(id || '');
       if (!cid) { errors.push('character: 缺 id'); return api; }
-      const c = conf && typeof conf === 'object' ? conf : {};
-      chars.push({ id: cid, pos: c.pos && typeof c.pos === 'object' ? c.pos : { x: 0, z: 0 }, rotY: Number(c.rotY) || 0, assetId: c.assetId ? String(c.assetId) : 'xbot', color: c.color ? String(c.color) : undefined, clip: c.clip ? String(c.clip) : 'idle' });
+      if (chars.length >= CAP.characters) { errors.push('角色数量超上限 ' + CAP.characters); return api; }
+      const c = conf && typeof conf === "object" ? conf : {};
+      const rec = {
+        id: cid,
+        pos: c.pos && typeof c.pos === "object" ? c.pos : { x: 0, z: 0 },
+        rotY: Number(c.rotY) || 0,
+        assetId: c.assetId ? String(c.assetId) : 'xbot',
+        color: c.color ? String(c.color) : undefined,
+        clip: c.clip ? String(c.clip) : 'idle',
+      };
+      if (Number(c.h) > 0) rec.h = Number(c.h);
+      if (c.pose) rec.pose = String(c.pose);
+      if (c.preset) rec.preset = String(c.preset);
+      chars.push(rec);
       return api;
     },
     move(id, path, mv) {
       const c = chars.find((x) => x.id === String(id));
       if (!c) { errors.push('move: 未知角色 ' + id); return api; }
       if (Array.isArray(path) && path.length >= 2) {
-        c.path = path.map((p) => ({ x: Number(p && p.x) || 0, z: Number(p && p.z) || 0 }));
-        c.pathMode = mv && mv.mode === 'linear' ? 'linear' : 'curve';
+        c.path = path.map((pt) => ({ x: Number(pt && pt.x) || 0, z: Number(pt && pt.z) || 0 }));
+        c.pathMode = mv && mv.mode === "linear" ? "linear" : "curve";
         if (mv && mv.face === false) c.pathFace = false;
       } else if (Array.isArray(mv && mv.keys) && mv.keys.length) {
         c.keys = mv.keys.filter((k) => k && Number(k.t) >= 0).map((k) => ({ t: Number(k.t), x: Number(k.x) || 0, z: Number(k.z) || 0, rotY: Number(k.rotY) || 0 }));
@@ -2493,47 +2512,79 @@ export function runSceneScript(src, opts) {
     prop(id, conf) {
       const pid = String(id || '');
       if (!pid) { errors.push('prop: 缺 id'); return api; }
-      const p = conf && typeof conf === 'object' ? conf : {};
-      props.push({ id: pid, assetId: p.assetId ? String(p.assetId) : undefined, pos: p.pos && typeof p.pos === 'object' ? p.pos : { x: 0, z: 0 }, rotY: Number(p.rotY) || 0, s: Number(p.s) > 0 ? Number(p.s) : undefined, h: Number(p.h) > 0 ? Number(p.h) : undefined });
+      if (props.length >= CAP.props) { errors.push('道具数量超上限 ' + CAP.props); return api; }
+      const pp = conf && typeof conf === "object" ? conf : {};
+      const rec = {
+        id: pid,
+        assetId: pp.assetId ? String(pp.assetId) : undefined,
+        pos: pp.pos && typeof pp.pos === "object" ? pp.pos : { x: 0, z: 0 },
+        rotY: Number(pp.rotY) || 0,
+        s: Number(pp.s) > 0 ? Number(pp.s) : undefined,
+        h: Number(pp.h) > 0 ? Number(pp.h) : undefined,
+      };
+      if (pp.preset) rec.preset = String(pp.preset);
+      if (Array.isArray(pp.parts)) rec.parts = JSON.parse(JSON.stringify(pp.parts));
+      props.push(rec);
       return api;
     },
     camera(cut) {
-      if (!cut || typeof cut !== 'object') { errors.push('camera: 缺机位对象'); return api; }
+      if (!cut || typeof cut !== "object") { errors.push('camera: 缺机位对象'); return api; }
+      if (cams.length >= CAP.cameras) { errors.push('机位数量超上限 ' + CAP.cameras); return api; }
       cams.push({
-        id: String(cut.id || 'cam' + (cams.length + 1)),
-        pos: cut.pos && typeof cut.pos === 'object' ? cut.pos : { x: 0, y: 1.9, z: 5.2 },
-        target: cut.target && typeof cut.target === 'object' ? cut.target : { x: 0, y: 1, z: 0 },
+        id: String(cut.id || ('cam' + (cams.length + 1))),
+        pos: cut.pos && typeof cut.pos === "object" ? cut.pos : { x: 0, y: 1.9, z: 5.2 },
+        target: cut.target && typeof cut.target === "object" ? cut.target : { x: 0, y: 1, z: 0 },
         fov: Number(cut.fov) > 0 ? Number(cut.fov) : 44,
       });
       return api;
     },
-    duration(s) { dur.value = clampDur(s); return api; },
+    duration(v) { dur.value = clampDur(v); return api; },
     seed(n) { seed.value = Number(n) >= 1 ? Math.floor(Number(n)) : seed.value; return api; },
   };
+  /** 收集结束 → 白名单过滤 + 编译校验 → spec（errors 非空则 ok:false，绝不落盘） */
+  const finish = () => {
+    if (errors.length) return { ok: false, spec: null, errors, warnings };
+    const known = new Set(gltfAssetIds());
+    for (const c of chars) {
+      if (c.assetId && !known.has(c.assetId)) { warnings.push('角色 ' + c.id + ' 的 assetId "' + c.assetId + '" 未注册，已回退 xbot'); c.assetId = 'xbot'; }
+    }
+    const keptProps = [];
+    for (const pp of props) {
+      if (pp.assetId && !known.has(pp.assetId)) { warnings.push('道具 ' + pp.id + ' 的 assetId "' + pp.assetId + '" 未注册，已移除'); continue; }
+      keptProps.push(pp);
+    }
+    const spec = { characters: chars, props: keptProps, duration: dur.value };
+    spec.cameras = cams.length ? cams : [{ id: 'cam1', pos: { x: 0, y: 1.9, z: 5.2 }, target: { x: 0, y: 1, z: 0 }, fov: 44 }];
+    try {
+      buildStageFromSpec(spec);
+    } catch (e) {
+      return { ok: false, spec: null, errors: ['spec 编译失败：' + String((e && e.message) || e)], warnings };
+    }
+    return { ok: true, spec, seed: seed.value, errors, warnings };
+  };
+  return { api, finish };
+}
+
+/** 浏览器/测试执行器（new Function）：黑名单只做 UX 提前拒绝，安全边界在 Host 的 node:vm。 */
+export function runSceneScript(src, opts) {
+  const source = String(src || "");
+  if (source.length > 65536) return { ok: false, spec: null, errors: ["脚本超过 64KB 上限（当前 " + source.length + " 字符）"], warnings: [] };
+  const codeOnly = source.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  if (/while\s*\(\s*(true|1)\s*\)|for\s*\(\s*;;\s*\)|do\s*\{[\s\S]*\}\s*while\s*\(\s*(true|1)\s*\)/.test(codeOnly)) {
+    return { ok: false, spec: null, errors: ['脚本包含无界循环（while(true)/for(;;)）——预演脚本必须有限'], warnings: [] };
+  }
+  // 标识符黑名单（UX 提示；真正隔离在 Host 的 node:vm 策略）
+  const forbidden = codeOnly.match(/\b(fetch|XMLHttpRequest|document|window|globalThis|self|top|parent|eval|Function|require|process|import|importScripts|localStorage|indexedDB|WebSocket|Worker|URL|global)\b/g);
+  if (forbidden) {
+    return { ok: false, spec: null, errors: ['脚本包含禁用标识符：' + [...new Set(forbidden)].join(', ') + '（沙箱只开放 stage API）'], warnings: [] };
+  }
+  const { api, finish } = createSceneScriptApi(opts);
   try {
-    const fn = new Function('stage', 'Math', 'JSON', '"use strict";\n' + source);
-    fn(api, Math, JSON);
+    new Function("stage", "Math", "JSON", "\"use strict\";\n" + source)(api, Math, JSON);
   } catch (e) {
-    return { ok: false, errors: ['脚本执行失败：' + String((e && e.message) || e)], warnings };
+    return { ok: false, spec: null, errors: ['脚本执行失败：' + String((e && e.message) || e)], warnings: [] };
   }
-  // 白名单：assetId 必须已注册
-  const known = new Set(gltfAssetIds());
-  for (const c of chars) {
-    if (c.assetId && !known.has(c.assetId)) { warnings.push('角色 ' + c.id + ' 的 assetId "' + c.assetId + '" 未注册，已回退 xbot'); c.assetId = 'xbot'; }
-  }
-  const keptProps = [];
-  for (const p of props) {
-    if (p.assetId && !known.has(p.assetId)) { warnings.push('道具 ' + p.id + ' 的 assetId "' + p.assetId + '" 未注册，已移除'); continue; }
-    keptProps.push(p);
-  }
-  const spec = { characters: chars, props: keptProps, duration: dur.value };
-  if (cams.length) spec.cameras = cams;
-  try {
-    buildStageFromSpec(spec);
-  } catch (e) {
-    return { ok: false, errors: ['spec 编译失败：' + String((e && e.message) || e)], warnings };
-  }
-  return { ok: true, spec, seed: seed.value, errors, warnings };
+  return finish();
 }
 
 /** 欧拉角（XYZ）→ 四元数 [x,y,z,w] */
@@ -3843,6 +3894,13 @@ export function buildStageFromSpec(spec) {
     if (c.material && typeof c.material === 'object') ob.material = { ...c.material };
     // AI 演员外观（0.22）：characters[].actor → 分槽配色（贴图 seed 微扰+粗糙度）；非法值回退+告警
     if (c.actor && typeof c.actor === 'object') {
+      // 体型预设（0.22 修复：此前 actor.body.preset 被忽略，全部按 m_standard 1.78m 渲染）
+      if (c.actor.body && c.actor.body.preset) {
+        ob.typeId = actorTypeIdOf(c.actor.body.preset);
+        const pre = ACTOR_PRESETS.find((x) => x.id === c.actor.body.preset);
+        if (pre && Number(pre.h) > 0) ob.h = Number(pre.h);
+      }
+      if (c.actor.body && c.actor.body.shape && typeof c.actor.body.shape === "object") ob.actorShape = Object.assign({}, c.actor.body.shape);
       const actorAsset = gltfAssetOf(ob.assetId);
       const app = actorAsset ? applyActorAppearance(actorAsset, c.actor) : null;
       const fRaw = c.actor.face;
@@ -3858,7 +3916,6 @@ export function buildStageFromSpec(spec) {
         ob.actorSlots = app.slots;
         if (app.warnings && app.warnings.length) ob.actorWarnings = app.warnings;
       }
-      actorAppendPartObjects(objects, ob.assetId, ob, c.actor);
     }
     if (c.skinning && /^(lbs|dqs|auto)$/i.test(String(c.skinning))) ob.skinning = String(c.skinning).toLowerCase();
     if (Array.isArray(c.ik) && c.ik.length) {
@@ -3897,6 +3954,7 @@ export function buildStageFromSpec(spec) {
       ob.keys = c.keys.map((k) => ({ t: num(k.t, 0), pos: v3of(k.pos, 0), rotY: num(k.rotY, 0), rx: num(k.rx, 0), rz: num(k.rz, 0), ease: String(k.ease || 'auto') })).sort((a, b) => a.t - b.t);
     }
     objects.push(ob);
+  if (c.actor && typeof c.actor === 'object') actorAppendPartObjects(objects, ob.assetId, ob, c.actor); // 子对象在角色字段齐全后生成（path/keys/pose 才能复制）
   }
   // 本地资产目录（bld_* / furn_* / tree_* / 人形等）：真实 GLB，按 assetId 预加载与渲染。
   let modelInstances = 0;
@@ -4903,7 +4961,7 @@ function directorCharacterBoneMats(ob) {
   asset._anim = clip;
   const shape = Object.assign({},
     ob.typeId ? bodyShapeOf(ob.typeId) : {},
-    ob.actorFace ? { face: ob.actorFace } : {},
+    ob.actorShape || {}, ob.actorFace ? { face: ob.actorFace } : {},
     ob.bonePose ? { bonePose: ob.bonePose } : {},
     ob.poseId ? { poseId: ob.poseId } : {},
     ob.poseBlend ? { poseBlend: ob.poseBlend } : {},
@@ -5909,7 +5967,7 @@ export function directorObjectFaces(ob) {
   if (ob.kind === 'model') {
     const asset = gltfAssetOf(ob.assetId);
     if (asset && asset.positions) {
-      const shape = Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.actorFace ? { face: ob.actorFace } : {},
+      const shape = Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.actorShape || {}, ob.actorFace ? { face: ob.actorFace } : {},
         ob.bonePose ? { bonePose: ob.bonePose } : {}, ob.poseId ? { poseId: ob.poseId } : {},
         ob.poseBlend ? { poseBlend: ob.poseBlend } : {}, ob.skinning ? { skinning: ob.skinning } : {},
         ob.ik ? { ik: ob.ik } : {}, ob.constraints ? { constraints: ob.constraints } : {}, ob.clips ? { clips: ob.clips } : {});
@@ -6899,7 +6957,7 @@ export function createDirectorGlRenderer(canvas) {
         const kk = ob.id + ":" + (ob.clip || "") + ":" + (Number(ob.animTime) || 0).toFixed(3) + ":" + (ob.typeId || "") + ":" + (ob.skinning || "lbs") + ":" + (ob.actorFace ? "F" + JSON.stringify(ob.actorFace) : "") + ":" + (ob.ik ? JSON.stringify(ob.ik) : "") + ":" + (ob.constraints ? JSON.stringify(ob.constraints) : "") + ":" + poseKey + ":shadowV2";
         let sk = skCache.get(kk);
         if (!sk) {
-          sk = skinModel(asset, ob.clip || (asset.animations[0] && asset.animations[0].name), Number(ob.animTime) || 0, null, null, Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.actorFace ? { face: ob.actorFace } : {}, ob.bonePose ? { bonePose: ob.bonePose } : {}, ob.poseId ? { poseId: ob.poseId } : {}, ob.poseBlend ? { poseBlend: ob.poseBlend } : {}, ob.skinning ? { skinning: ob.skinning } : {}, ob.ik ? { ik: ob.ik } : {}, ob.constraints ? { constraints: ob.constraints } : {}, ob.clips ? { clips: ob.clips } : {}));
+          sk = skinModel(asset, ob.clip || (asset.animations[0] && asset.animations[0].name), Number(ob.animTime) || 0, null, null, Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.actorShape || {}, ob.actorFace ? { face: ob.actorFace } : {}, ob.bonePose ? { bonePose: ob.bonePose } : {}, ob.poseId ? { poseId: ob.poseId } : {}, ob.poseBlend ? { poseBlend: ob.poseBlend } : {}, ob.skinning ? { skinning: ob.skinning } : {}, ob.ik ? { ik: ob.ik } : {}, ob.constraints ? { constraints: ob.constraints } : {}, ob.clips ? { clips: ob.clips } : {}));
           if (skCache.size > 40) skCache.clear();
           skCache.set(kk, sk);
         }
@@ -7373,7 +7431,7 @@ export function createDirectorGlRenderer(canvas) {
             const k = ob.id + ':' + (ob.clip || '') + ':' + (Number(ob.animTime) || 0).toFixed(3) + ':' + (ob.typeId || '') + ':' + (ob.skinning || 'lbs') + ':' + (ob.actorFace ? 'F' + JSON.stringify(ob.actorFace) : '') + ':' + (ob.ik ? JSON.stringify(ob.ik) : '') + ':' + (ob.constraints ? JSON.stringify(ob.constraints) : '') + ':' + poseKey;
             let sk = skCache.get(k);
             if (!sk) {
-              sk = skinModel(asset, ob.clip || (asset.animations[0] && asset.animations[0].name), Number(ob.animTime) || 0, null, null, Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.actorFace ? { face: ob.actorFace } : {}, ob.bonePose ? { bonePose: ob.bonePose } : {}, ob.poseId ? { poseId: ob.poseId } : {}, ob.poseBlend ? { poseBlend: ob.poseBlend } : {}, ob.skinning ? { skinning: ob.skinning } : {}, ob.ik ? { ik: ob.ik } : {}, ob.constraints ? { constraints: ob.constraints } : {}, ob.clips ? { clips: ob.clips } : {}));
+              sk = skinModel(asset, ob.clip || (asset.animations[0] && asset.animations[0].name), Number(ob.animTime) || 0, null, null, Object.assign({}, ob.typeId ? bodyShapeOf(ob.typeId) : {}, ob.actorShape || {}, ob.actorFace ? { face: ob.actorFace } : {}, ob.bonePose ? { bonePose: ob.bonePose } : {}, ob.poseId ? { poseId: ob.poseId } : {}, ob.poseBlend ? { poseBlend: ob.poseBlend } : {}, ob.skinning ? { skinning: ob.skinning } : {}, ob.ik ? { ik: ob.ik } : {}, ob.constraints ? { constraints: ob.constraints } : {}, ob.clips ? { clips: ob.clips } : {}));
               if (skCache.size > 24) skCache.clear();
               skCache.set(k, sk);
             }

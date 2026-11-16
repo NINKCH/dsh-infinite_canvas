@@ -1187,6 +1187,8 @@ function revealCanvasInRight() {
       'subjStyleNew': '新造型',
       'subjStyleHint': '造型 = 发型/服装覆盖；预览与出片按当前造型',
       'subjStyleOnly': '已注入演员风格提示词（无参考图）',
+      'subjNeedTarget': '请先选中一个图片/视频节点作为目标',
+      'subjStyleBase': '基准造型',
       'subjEmpty': '角色库还是空的：从「本系列」导入角色，或新建后生成设定图。',
       'subjNoMatch': '没有匹配的角色',
       'subjNew': '新建演员',
@@ -2511,6 +2513,8 @@ function revealCanvasInRight() {
       'subjStyleNew': 'New style',
       'subjStyleHint': 'A style overrides hair/outfit; preview and export follow the active style',
       'subjStyleOnly': 'Style prompt injected (no reference images)',
+      'subjNeedTarget': 'Select an image or video node as the target first',
+      'subjStyleBase': 'Base look',
       'subjEmpty': 'The library is empty: import from this series, or create a character and generate a sheet.',
       'subjNoMatch': 'No matching characters',
       'subjNew': 'New actor',
@@ -4838,9 +4842,9 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
     const OFFICIAL_SUBJECTS = [
       { id: 'off_linmo', nameZh: '林默', nameEn: 'Lin Mo', gender: 'male', age: 'youth', culture: 'asia', tagsZh: ['记者', '冷静', '悬疑'], tagsEn: ['reporter', 'calm', 'mystery'], descZh: '28 岁调查记者，克制冷静；深灰风衣、利落短发，左眉有一道旧疤，习惯把录音笔握在手心。', descEn: '28-year-old investigative reporter, restrained and calm; charcoal trench coat, short hair, an old scar over the left brow, always palming a recorder.', actor: { spec: { body: { preset: 'male_slim' }, skin: { tone: '#c9a074', seed: 11 }, hair: { style: 'short', color: '#1c1a18' }, outfit: { top: 'coat', bottom: 'pants', shoes: 'boots', colorway: { top: '#3a3f45', bottom: '#23262b', shoes: '#3b332b' } } }, styles: [{ id: 'street', name: '街头便装', specOverride: { outfit: { top: 'tee', colorway: { top: '#4a5560' } } } }] } },
       { id: 'off_mira', nameZh: '米拉', nameEn: 'Mira', gender: 'female', age: 'youth', culture: 'west', tagsZh: ['赏金猎人', '冷面', '动作'], tagsEn: ['bounty hunter', 'cold', 'action'], descZh: '30 岁赏金猎人，银白短发、黑色战术夹克，颈侧有细线纹身；动作干净，很少眨眼。', descEn: '30-year-old bounty hunter with silver-white short hair, a black tactical jacket and a fine-line neck tattoo; economical movement, rarely blinks.', actor: { spec: { body: { preset: 'female_slim' }, skin: { tone: '#e3c39a', seed: 22 }, hair: { style: 'short', color: '#c9ccd2' }, outfit: { top: 'jacket', bottom: 'pants', shoes: 'boots', colorway: { top: '#1d1f24', bottom: '#26282e', shoes: '#141519' } } }, styles: [{ id: 'urban', name: '都市伪装', specOverride: { hair: { color: '#2a2c30' }, outfit: { top: 'blouse', colorway: { top: '#5a5e66' } } } }] } },
-      { id: 'off_zhou', nameZh: '老周', nameEn: 'Old Zhou', gender: 'male', age: 'middle', culture: 'asia', tagsZh: ['修表匠', '温和', '市井'], tagsEn: ['watchmaker', 'gentle', 'street'], descZh: '55 岁修表匠，灰白胡茬、圆框眼镜、深蓝围裙；手指有细密老茧，说话慢，记得每个客人的表。', descEn: '55-year-old watchmaker with grey stubble, round glasses and a navy apron; callused fingers, slow speech, remembers every customer\'s watch.', actor: { spec: { body: { preset: 'male_standard' }, skin: { tone: '#d3a878', seed: 33 }, hair: { style: 'undercut', color: '#8d8d88' }, outfit: { top: 'shirt', bottom: 'pants', shoes: 'sneakers', colorway: { top: '#6a7480', bottom: '#3a3d42', shoes: '#c9c4b8' } } }, styles: [] } },
-      { id: 'off_xiaoman', nameZh: '小满', nameEn: 'Xiaoman', gender: 'female', age: 'child', culture: 'asia', tagsZh: ['学徒', '好奇', '冒险'], tagsEn: ['apprentice', 'curious', 'adventure'], descZh: '12 岁学徒，双马尾、黄色雨衣，抱着一本翻烂的旧地图；遇到新鲜事先蹲下看，再回头喊人。', descEn: '12-year-old apprentice with twin tails and a yellow raincoat, clutching a worn old map; squats to inspect anything new, then calls others over.', actor: { spec: { body: { preset: 'female_child' }, skin: { tone: '#e8c49e', seed: 44 }, hair: { style: 'ponytail', color: '#2e2620' }, outfit: { top: 'tee', bottom: 'shorts', shoes: 'sneakers', colorway: { top: '#e0b53f', bottom: '#3e4a5a', shoes: '#d8d4c8' } } }, styles: [] } },
-      { id: 'off_ethan', nameZh: '伊森', nameEn: 'Ethan', gender: 'male', age: 'middle', culture: 'west', tagsZh: ['飞行员', '疲惫', '硬汉'], tagsEn: ['pilot', 'weary', 'tough'], descZh: '42 岁退役飞行员，胡茬、旧皮夹克、右腕机械表；站姿松但眼神一直在扫跑道。', descEn: '42-year-old retired pilot with stubble, a worn leather jacket and a mechanical watch on the right wrist; loose stance, eyes always scanning the runway.', actor: { spec: { body: { preset: 'male_muscular' }, skin: { tone: '#d8a97e', seed: 55 }, hair: { style: 'undercut', color: '#4a423a' }, outfit: { top: 'coat', bottom: 'jeans', shoes: 'boots', colorway: { top: '#5a4636', bottom: '#2e3440', shoes: '#3b2f26' } } }, styles: [] } },
+      { id: 'off_zhou', nameZh: '老周', nameEn: 'Old Zhou', gender: 'male', age: 'middle', culture: 'asia', tagsZh: ['修表匠', '温和', '市井'], tagsEn: ['watchmaker', 'gentle', 'street'], descZh: '55 岁修表匠，灰白胡茬、圆框眼镜、深蓝围裙；手指有细密老茧，说话慢，记得每个客人的表。', descEn: '55-year-old watchmaker with grey stubble, round glasses and a navy apron; callused fingers, slow speech, remembers every customer\'s watch.', actor: { spec: { body: { preset: 'male_standard' }, skin: { tone: '#d3a878', seed: 33 }, hair: { style: 'undercut', color: '#8d8d88' }, outfit: { top: 'shirt', bottom: 'pants', shoes: 'sneakers', colorway: { top: '#6a7480', bottom: '#3a3d42', shoes: '#c9c4b8' } } }, styles: [{ id: 'apron', name: '工作围裙', specOverride: { outfit: { top: 'coat', colorway: { top: '#2e3a4a' } } } }] } },
+      { id: 'off_xiaoman', nameZh: '小满', nameEn: 'Xiaoman', gender: 'female', age: 'child', culture: 'asia', tagsZh: ['学徒', '好奇', '冒险'], tagsEn: ['apprentice', 'curious', 'adventure'], descZh: '12 岁学徒，双马尾、黄色雨衣，抱着一本翻烂的旧地图；遇到新鲜事先蹲下看，再回头喊人。', descEn: '12-year-old apprentice with twin tails and a yellow raincoat, clutching a worn old map; squats to inspect anything new, then calls others over.', actor: { spec: { body: { preset: 'female_child' }, skin: { tone: '#e8c49e', seed: 44 }, hair: { style: 'ponytail', color: '#2e2620' }, outfit: { top: 'tee', bottom: 'shorts', shoes: 'sneakers', colorway: { top: '#e0b53f', bottom: '#3e4a5a', shoes: '#d8d4c8' } } }, styles: [{ id: 'rain', name: '雨衣造型', specOverride: { outfit: { top: 'coat', colorway: { top: '#e0b53f' } } } }] } },
+      { id: 'off_ethan', nameZh: '伊森', nameEn: 'Ethan', gender: 'male', age: 'middle', culture: 'west', tagsZh: ['飞行员', '疲惫', '硬汉'], tagsEn: ['pilot', 'weary', 'tough'], descZh: '42 岁退役飞行员，胡茬、旧皮夹克、右腕机械表；站姿松但眼神一直在扫跑道。', descEn: '42-year-old retired pilot with stubble, a worn leather jacket and a mechanical watch on the right wrist; loose stance, eyes always scanning the runway.', actor: { spec: { body: { preset: 'male_muscular' }, skin: { tone: '#d8a97e', seed: 55 }, hair: { style: 'undercut', color: '#4a423a' }, outfit: { top: 'coat', bottom: 'jeans', shoes: 'boots', colorway: { top: '#5a4636', bottom: '#2e3440', shoes: '#3b2f26' } } }, styles: [{ id: 'uniform', name: '飞行制服', specOverride: { outfit: { top: 'shirt', colorway: { top: '#3e4a56' } } } }] } },
       { id: 'off_alan', nameZh: '阿澜', nameEn: 'Alan', gender: 'female', age: 'youth', culture: 'asia', tagsZh: ['摄影师', '热烈', '都市'], tagsEn: ['photographer', 'passionate', 'urban'], descZh: '24 岁街头摄影师，红色冲锋衣、挑染短发，肩上挂一台掉漆的旧相机；笑起来很大声。', descEn: '24-year-old street photographer in a red shell jacket with streaked short hair, a paint-chipped camera on the shoulder; laughs loudly.', actor: { spec: { body: { preset: 'female_slim' }, skin: { tone: '#e6c096', seed: 66 }, hair: { style: 'medium', color: '#7a3a2e' }, outfit: { top: 'jacket', bottom: 'skirt', shoes: 'sneakers', colorway: { top: '#a83a2e', bottom: '#2b2f36', shoes: '#d8d4c8' } } }, styles: [{ id: 'studio', name: '影棚装', specOverride: { outfit: { top: 'blouse', bottom: 'pants', colorway: { top: '#e8e4dc', bottom: '#1d1f24' } } } }] } },
     ];
     function emptySubject() {
@@ -4919,6 +4923,38 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
     }
     /** 把角色参考图挂到画布：已有同资产图片节点直接复用；选中目标节点时自动接 ref 并写入 @角色名@。 */
     /** 导出到角色三风格（0.22）：ACTOR_EXPORT_STYLES 与 actor-spec.js 的 EXPORT_STYLE_PRESETS 同源移植（一致性由 test-actor-ui 互钉） */
+    // 演员摘要（0.22 修复：三风格模板与预览需要外观锚点，不再只靠 desc）——与 actor-spec.describeActorSpec 同源移植
+    const ACTOR_HAIR_ZH = { short: '短发', bob: '波波头', long: '长发', ponytail: '马尾', bun: '盘发', curly: '卷发', undercut: '铲青', medium: '中发' };
+    const ACTOR_TOP_ZH = { tee: 'T恤', shirt: '衬衫', jacket: '夹克', blouse: '罩衫', coat: '大衣' };
+    const ACTOR_BOTTOM_ZH = { pants: '长裤', shorts: '短裤', skirt: '半裙', jeans: '牛仔裤' };
+    const ACTOR_DRESS_ZH = { dress_a: '连衣裙', dress_b: '长裙', dress_qipao: '旗袍' };
+    const ACTOR_SHOES_ZH = { sneakers: '运动鞋', heels: '高跟鞋', boots: '靴子' };
+    const ACTOR_PRESET_ZH = { male_standard: '男性·标准', female_standard: '女性·标准', male_teen: '少年', female_teen: '少女', male_child: '男童', female_child: '女童', male_slim: '男性·瘦削', female_slim: '女性·纤瘦', male_muscular: '硬汉', female_muscular: '女性·健美', male_plump: '男性·丰腴', female_plump: '女性·丰腴' };
+    function describeActorSpecClient(spec) {
+      const sp = spec && typeof spec === 'object' ? spec : {};
+      const body = sp.body || {}, hair = sp.hair || {}, outfit = sp.outfit || {};
+      const parts = [];
+      parts.push((ACTOR_PRESET_ZH[body.preset] || body.preset || '标准') + '体型');
+      if (sp.face && Object.keys(sp.face).length) parts.push('五官微调');
+      parts.push(ACTOR_HAIR_ZH[hair.style] || hair.style || '默认发型');
+      if (outfit.dress) parts.push(ACTOR_DRESS_ZH[outfit.dress] || outfit.dress);
+      else parts.push([ACTOR_TOP_ZH[outfit.top], ACTOR_BOTTOM_ZH[outfit.bottom]].filter(Boolean).join('+') || '默认上装');
+      parts.push(ACTOR_SHOES_ZH[outfit.shoes] || outfit.shoes || '默认鞋');
+      if (Array.isArray(sp.accessories) && sp.accessories.length) parts.push(sp.accessories.length + ' 件配饰');
+      return parts.join('，');
+    }
+    /** 造型部分覆盖 → 按字段浅合并 base（与 actorStyle.apply 同语义；不许把没覆盖的字段重置成默认） */
+    function mergeActorOverride(base, override) {
+      const b = base && typeof base === 'object' ? base : {};
+      const o = override && typeof override === 'object' ? override : {};
+      const out = JSON.parse(JSON.stringify(b));
+      if (o.hair && typeof o.hair === 'object') out.hair = { ...(out.hair || {}), ...o.hair };
+      if (o.outfit && typeof o.outfit === 'object') {
+        out.outfit = { ...(out.outfit || {}), ...o.outfit, colorway: { ...((out.outfit && out.outfit.colorway) || {}), ...(o.outfit.colorway || {}) } };
+      }
+      if (Array.isArray(o.accessories) && o.accessories.length) out.accessories = o.accessories;
+      return out;
+    }
     const ACTOR_EXPORT_STYLES = {
       anime2d: {
         id: 'anime2d', labelZh: '2D 动画风格', labelEn: '2D Anime', anchor: '2D动画风格',
@@ -4941,7 +4977,9 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       if (!sub.name) return 0;
       const styleId = opts && opts.style && ACTOR_EXPORT_STYLES[opts.style] ? opts.style : 'live';
       const styleTpl = ACTOR_EXPORT_STYLES[styleId];
-      const styleText = (effLang() !== 'en' ? styleTpl.promptZh : styleTpl.promptEn).replace('{actorDesc}', sub.desc || sub.name || '');
+      const actorSpec = opts && opts.actorSpec && typeof opts.actorSpec === 'object' ? opts.actorSpec : (sub.actor && sub.actor.spec ? sub.actor.spec : null);
+      const actorDesc = actorSpec ? describeActorSpecClient(actorSpec) : (sub.desc || sub.name || '');
+      const styleText = (effLang() !== 'en' ? styleTpl.promptZh : styleTpl.promptEn).replace('{actorDesc}', actorDesc);
       const target = targetNodeId ? S.graph.nodes[targetNodeId] : null;
       // 参考图只取图片资产：音频（音色）不建画布节点，避免把 mp3 当图片节点挂上去
       const recs = await Promise.all(sub.assetIds.slice(0, 16).map((id) => idbGet(id).catch(() => null)));
@@ -4980,7 +5018,8 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
         }
       }
       flushSave();
-      if (!ids.length && sub.actor) toast(T('subjStyleOnly'));
+      if (!target && !nodes.length) toast(T('subjNeedTarget'));
+      else if (target && !ids.length && sub.actor) toast(T('subjStyleOnly'));
       else toast(T('subjApplied').replace('{n}', String(nodes.length)).replace('{linked}', added ? T('subjLinked').replace('{n}', String(added)) : ''));
       return nodes.length;
     }
@@ -21617,6 +21656,7 @@ const DIRECTOR_KEY_HELP = [
       const [linkFor, setLinkFor] = useState(null);
       const [busy, setBusy] = useState(false);
       const [styleSel, setStyleSel] = useState(() => lsGet('dsh-ic:actorStyle', 'live')); // 导出到角色三风格（持久化）
+      const [stylePick, setStylePick] = useState({}); // 每演员当前造型（卡片内 select；''=基准造型）
       const zh = effLang() !== 'en';
       const bible = loadBible(S.activeId);
       const series = (bible.characters || []).filter((c) => c && String(c.name || '').trim()).map((c) => normalizeSubject({
@@ -21678,7 +21718,10 @@ const DIRECTOR_KEY_HELP = [
         } finally { setBusy(false); }
       }
       const apply = async (s) => {
-        const n = await applySubjectToCanvas(s, targetNodeId || '', { style: styleSel });
+        const pickId = stylePick[s.id] || '';
+        const pick = s.actor && Array.isArray(s.actor.styles) ? s.actor.styles.find((x) => x.id === pickId) : null;
+        const mergedSpec = s.actor && s.actor.spec ? (pick ? mergeActorOverride(s.actor.spec, pick.specOverride) : s.actor.spec) : null;
+        const n = await applySubjectToCanvas(s, targetNodeId || '', { style: styleSel, actorSpec: mergedSpec });
         if (n && targetNodeId) closeStudioModal();
       };
       const saveDraft = () => {
@@ -21710,6 +21753,13 @@ const DIRECTOR_KEY_HELP = [
                     s.actor && s.actor.styles && s.actor.styles.length ? ' · ' + T('subjStylesN').replace('{n}', String(s.actor.styles.length)) : '',
                     s.voiceAssetId ? ' · ' + T('subjVoice') : ''),
                   s.desc ? h('div', { className: 'dshic-subj-desc', title: s.desc }, s.desc) : null,
+                  s.actor && Array.isArray(s.actor.styles) && s.actor.styles.length
+                    ? h('select', { className: 'dshic-select', 'data-role': 'actor-style-pick', value: stylePick[s.id] || '',
+                        onPointerDown: (e) => e.stopPropagation(),
+                        onChange: (e) => setStylePick((m) => ({ ...m, [s.id]: e.target.value })) },
+                      h('option', { value: '' }, T('subjStyleBase')),
+                      s.actor.styles.map((st) => h('option', { key: st.id, value: st.id }, st.name || st.id)))
+                    : null,
                   (s.tags || []).length ? h('div', { className: 'dshic-subj-tags' }, s.tags.slice(0, 4).map((t) => h('span', { key: t, className: 'dshic-tag' }, t))) : null,
                   h('div', { className: 'dshic-subj-actions' },
                     tab === 'mine'
@@ -26421,7 +26471,7 @@ const DIRECTOR_KEY_HELP = [
           // IC-01：下载侧扩展名判定的纯函数出口（供 scripts/test-download-ext.mjs 直接断言）
           window.__DSH_IC_MEDIA__ = { extForDownload };
           // 跨项目角色库：组件 + 数据层出口（供 test-panel-layout / test-subjects 直渲染与断言）
-          window.__DSH_IC_SUBJECTS__ = { SubjectsTab, normalizeSubject, loadSubjects, upsertSubject, removeSubject, OFFICIAL_SUBJECTS, EXPORT_STYLES: ACTOR_EXPORT_STYLES };
+          window.__DSH_IC_SUBJECTS__ = { SubjectsTab, normalizeSubject, loadSubjects, upsertSubject, removeSubject, OFFICIAL_SUBJECTS, EXPORT_STYLES: ACTOR_EXPORT_STYLES, describeActorSpec: describeActorSpecClient, mergeActorOverride };
           // 确定性图像工具：能力注册表 + 本地超分（供 scripts/test-image-tools.mjs 直接断言）
           window.__DSH_IC_IMGTOOLS__ = { IMAGE_TOOL_CAPS, imageToolCaps, upscaleImageBlob };
           // 工作流工具箱：保存/插入/资产重映射（供 scripts/test-workflows.mjs 真实执行）

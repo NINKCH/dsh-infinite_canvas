@@ -117,6 +117,8 @@ if (render) {
       ok(ren && ren.ok === true, '造型 rename 应成功');
       const app = await sty.execute({ subjectId: sid, op: 'apply', styleId: (add1 && add1.styles ? add1.styles[add1.styles.length - 1].id : '') }, {});
       ok(app && app.ok === true && app.mergedSpec && app.mergedSpec.outfit.top === 'coat', 'apply 应返回深合并 spec（outfit.top=coat，实际：' + JSON.stringify(app && app.mergedSpec && app.mergedSpec.outfit && app.mergedSpec.outfit.top) + '）');
+      ok(app.mergedSpec.hair.style === 'bob' && app.mergedSpec.outfit.bottom === 'pants' && app.mergedSpec.outfit.shoes === 'boots', '只换上衣不得重置发型/下装/鞋（评审 C#6）');
+      ok(app.mergedSpec.outfit.colorway.bottom === '#26282e', '只换上衣配色不得重置下装配色');
       ok(app && app.summary && app.summary.length > 0, 'apply 应返回中文摘要');
       const bad = await sty.execute({ subjectId: sid, op: 'apply', styleId: 'nope' }, {});
       ok(bad && bad.ok === false && /不存在/.test(bad.text || ''), 'apply 不存在的 styleId 应拒绝');

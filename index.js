@@ -12,14 +12,15 @@ import { createReadStream, createWriteStream, copyFileSync, existsSync, lstatSyn
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { normalizeSkillProfile, DEFAULT_SKILL_PROFILE } from './index-core-skill-profile.js';
 import { initPackBase, packInventory, allowedIds } from './skill-pack-loader.js';
 import { buildSkillPack, SKILL_CATALOG, renderInventory, renderProfile } from './skill-pack.js';
 import { createProduction, PRODUCTION_STAGES, PRODUCTION_STAGE_ZH } from './production.js';
 import { planShotSegments } from './shot-segments.js';
-import { validateActorSpec, normalizeActorSpec, describeActorSpec, ACTOR_PRESET_IDS, HAIR_IDS, TOP_IDS, BOTTOM_IDS, DRESS_IDS, SHOES_IDS } from './actor-spec.js';
-import { buildActorStage } from './assets/director/engine.js';
+import { validateActorSpec, normalizeActorSpec, describeActorSpec, sanitizeStyleOverride, ACTOR_PRESET_IDS, HAIR_IDS, TOP_IDS, BOTTOM_IDS, DRESS_IDS, SHOES_IDS } from './actor-spec.js';
+import { buildActorStage, createSceneScriptApi } from './assets/director/engine.js';
 
 /** 制作阶段机与流程闸门（0.20.0）：deps 全是本模块的函数声明（已提升，运行时才调用）。 */
 const PROD = createProduction({
@@ -169,6 +170,29 @@ function writeIcConfig(cfg) {
 }
 /** 参考图资产 → dataURL（0.22 B3/B4 共用）。诚实失败：宿主缺 attachments 直接抛错；
  *  找不到/非图片/超 8MB 逐条跳过并记入 notes。ids 为已过滤的 assetId 数组。 */
+/**
+ * 场景脚本 Host 执行器（0.22，评审 C#2）：node:vm + codeGeneration 禁用 + 硬超时。
+ *   黑名单只做 UX 提前拒绝；安全边界 = 全新 vm context（只有 stage/Math/JSON）+ strings:false。
+ */
+function runSceneScriptHost(src, opts) {
+  const source = String(src || '');
+  if (source.length > 65536) return { ok: false, spec: null, errors: ['脚本超过 64KB 上限'], warnings: [] };
+  const codeOnly = source.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  if (/while\s*\(\s*(true|1)\s*\)|for\s*\(\s*;;\s*\)|do\s*\{[\s\S]*\}\s*while\s*\(\s*(true|1)\s*\)/.test(codeOnly)) {
+    return { ok: false, spec: null, errors: ['脚本包含无界循环（while(true)/for(;;)）——预演脚本必须有限'], warnings: [] };
+  }
+  const o = opts || {};
+  const { api, finish } = createSceneScriptApi(o);
+  const sandbox = vm.createContext({ stage: api, Math, JSON }, { codeGeneration: { strings: false, wasm: false } });
+  const timeout = Math.min(5000, Math.max(200, Number(o.timeoutMs) || 2000));
+  try {
+    vm.runInContext('"use strict";\n' + source, sandbox, { timeout });
+  } catch (e) {
+    return { ok: false, spec: null, errors: ['脚本执行失败：' + String((e && e.message) || e)], warnings: [] };
+  }
+  return finish();
+}
+
 async function resolveAssetRefsToImages(projectId, ids, notes) {
   let attachments = null;
   try { attachments = (ctx.get && ctx.get('attachments')) || ctx.attachments || null; } catch { attachments = null; }
@@ -5372,15 +5396,19 @@ export function apply(ctx) {
         const n = normalizeActorSpec(spec);
         let viewCount = 0;
         let stageError = '';
+        const warnings = [];
         try {
           const stage = buildActorStage(n, {});
           viewCount = Array.isArray(stage.cameras) ? stage.cameras.length : 0;
+          for (const ob of (stage.objects || [])) if (Array.isArray(ob.actorWarnings)) warnings.push(...ob.actorWarnings);
         } catch (e) { stageError = String((e && e.message) || e); }
+        if (warnings.length) n.__warnings = warnings;
         return {
           ok: true,
           spec: n,
           summary: describeActorSpec(n),
           views: viewCount,
+          warnings,
           note: stageError
             ? '预览舞台构建失败：' + stageError
             : '校验通过：预览舞台含 ' + viewCount + ' 个机位（正面/侧面/3/4）。像素三视图由打开的画布渲染（创作台 → AI 演员）。' + (Object.keys(n.face || {}).length ? '' : ' 提示：face 未设置五官参数。') + (Array.isArray(n.styles) && n.styles.length ? '' : ' 提示：尚无造型变体（styles）。'),
@@ -5467,7 +5495,7 @@ export function apply(ctx) {
         const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
         const styles = (s.actor && Array.isArray(s.actor.styles) ? s.actor.styles : [])
           .filter(isObj).slice(0, 12)
-          .map((st, i) => ({ id: String(st.id || ('style_' + (i + 1))), name: String(st.name || st.id || ('造型' + (i + 1))).slice(0, 60), specOverride: normalizeActorSpec(isObj(st.specOverride) ? st.specOverride : {}) }));
+          .map((st, i) => ({ id: String(st.id || ('style_' + (i + 1))), name: String(st.name || st.id || ('造型' + (i + 1))).slice(0, 60), specOverride: sanitizeStyleOverride(isObj(st.specOverride) ? st.specOverride : {}) }));
         const store = methods.actorStoreRead();
         const id = String(s.id || '') || ('act_' + Date.now().toString(36));
         const rec = {
@@ -5503,13 +5531,14 @@ export function apply(ctx) {
         if (!rec || !rec.actor) return { ok: false, error: '演员不存在或缺 actor 层：' + subjectId };
         const styles = Array.isArray(rec.actor.styles) ? rec.actor.styles.slice() : [];
         const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+        const styleObj = isObj(args.style) ? args.style : null;
         if (op === 'add') {
           if (styles.length >= 12) return { ok: false, error: '造型已达上限 12 套' };
-          const ov = isObj(args.specOverride) ? args.specOverride : {};
+          const ov = sanitizeStyleOverride(isObj(args.specOverride) ? args.specOverride : (styleObj && isObj(styleObj.specOverride) ? styleObj.specOverride : {}));
           const st = {
-            id: String(args.styleId || '') || ('style_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
-            name: String(args.name || '').trim().slice(0, 60) || '造型' + (styles.length + 1),
-            specOverride: normalizeActorSpec(ov),
+            id: String(args.styleId || (styleObj && styleObj.id) || '') || ('style_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)),
+            name: String(args.name || (styleObj && styleObj.name) || '').trim().slice(0, 60) || '造型' + (styles.length + 1),
+            specOverride: ov,
           };
           if (styles.some((q) => q.id === st.id)) return { ok: false, error: '造型 id 重复：' + st.id };
           styles.push(st);
@@ -5525,13 +5554,13 @@ export function apply(ctx) {
         } else {
           const st = styles.find((q) => q.id === String(args.styleId || ''));
           if (!st) return { ok: false, error: '造型不存在：' + (args.styleId || '') };
-          const ov = normalizeActorSpec(isObj(st.specOverride) ? st.specOverride : {});
+          const ov = sanitizeStyleOverride(isObj(st.specOverride) ? st.specOverride : {});
           const base = normalizeActorSpec(rec.actor.spec);
           const merged = normalizeActorSpec({
             ...base,
-            hair: Object.keys(ov.hair || {}).length ? ov.hair : base.hair,
-            outfit: Object.keys(ov.outfit || {}).length ? ov.outfit : base.outfit,
-            accessories: (ov.accessories && ov.accessories.length) ? ov.accessories : base.accessories,
+            hair: { ...base.hair, ...(ov.hair || {}) },
+            outfit: { ...base.outfit, ...(ov.outfit || {}), colorway: { ...(base.outfit.colorway || {}), ...((ov.outfit && ov.outfit.colorway) || {}) } },
+            accessories: ov.accessories !== undefined ? ov.accessories : base.accessories,
           });
           return { ok: true, mergedSpec: merged, summary: describeActorSpec(merged), styles };
         }
@@ -6314,7 +6343,7 @@ export function apply(ctx) {
           parameters: {
             type: 'object',
             properties: {
-              action: { type: 'string', enum: ['apply', 'get', 'help', 'brief', 'presets', 'camera', 'edit'], description: '操作类型' },
+              action: { type: 'string', enum: ['apply', 'get', 'help', 'brief', 'presets', 'camera', 'edit', 'script'], description: '操作类型' },
               brief: { type: 'string', description: '一句话描述（action=brief 时用，如「两人在巷子里打斗，8秒」）；会套用场景/风格/运镜预设生成规格并落盘' },
               template: { type: 'string', enum: ['fight', 'chase', 'dialogue'], description: '旧版模板（保留兼容；新代码用 scene）' },
               scene: { type: 'string', description: '场景预设 id（action=brief 时用；见 action=presets 的 scenePresets，如 dialogue3 / interview / meeting / chase）' },
@@ -6376,12 +6405,17 @@ export function apply(ctx) {
               const eng2 = await loadDirectorEngine();
               if (!eng2 || typeof eng2.specFromBrief !== 'function') throw new Error('引擎未就绪');
               if (refIds2.length) {
+                const notes2 = [];
                 let refImages2 = [];
-                try { refImages2 = await resolveAssetRefsToImages(args.projectId, refIds2, []); }
+                try { refImages2 = await resolveAssetRefsToImages(args.projectId, refIds2, notes2); }
                 catch (e) { return { ok: false, text: '❌ ' + String((e && e.message) || e) }; }
+                if (!refImages2.length) {
+                  return { ok: false, text: '❌ 参考图都不可用，未生成（' + (notes2.join('；') || '没有可读取的图片') + '）。请检查 assetIds 后重试。' };
+                }
                 let spec2b = null;
                 try { spec2b = (await briefDirectorSpec(brief, { scene: args.scene, style: args.style, cameraMove: args.cameraMove, duration: args.duration, images: refImages2 })).spec; }
-                catch { spec2b = eng2.specFromBrief(brief, { template: args.template, scene: args.scene, style: args.style, cameraMove: args.cameraMove, duration: args.duration }); }
+                catch (e) { return { ok: false, text: '❌ 多模态按图搭景失败：' + String((e && e.message) || e) + '（未降级保存纯文本结果；可去掉 assetIds 用本地模板或稍后重试）' + (notes2.length ? '\n⚠ ' + notes2.join('\n⚠ ') : '') }; }
+                if (notes2.length) spec2b = Object.assign({}, spec2b, { _refNotes: notes2 });
                 const r4b = await methods.directorStageSave({ projectId: args.projectId, spec: spec2b });
                 if (!r4b.ok) throw new Error(r4b.error || '保存失败');
                 return { ok: true, projectId: String(args.projectId || ''), spec: spec2b, text: '✅ 已按参考图 +「' + (spec2b.title || brief) + '」生成 3D-BOX 预演并写入项目（' + ((spec2b.characters || []).length) + ' 角色 / ' + ((spec2b.cameras || []).length) + ' 机位）。打开或刷新 3D-BOX 即可看到。' };
@@ -6429,9 +6463,7 @@ export function apply(ctx) {
             if (action === 'script') {
               const script = String((args.script || '') || '');
               if (!script.trim()) return { ok: false, text: '❌ action=script 需要 script（stage API 场景脚本，stage.character/move/prop/camera/duration）' };
-              const eng3 = await loadDirectorEngine();
-              if (!eng3 || typeof eng3.runSceneScript !== 'function') throw new Error('引擎缺 runSceneScript（重启 Harness 后重试）');
-              const rr = eng3.runSceneScript(script, { seed: args.seed, duration: args.duration });
+              const rr = runSceneScriptHost(script, { seed: args.seed, duration: args.duration });
               if (!rr.ok) return { ok: false, errors: rr.errors, warnings: rr.warnings, text: '❌ 场景脚本未通过：\n' + rr.errors.map((x) => '· ' + x).join('\n') + (rr.warnings && rr.warnings.length ? '\n⚠ ' + rr.warnings.join('\n⚠ ') : '') };
               const saved2 = await methods.directorStageSave({ projectId: args.projectId, spec: rr.spec });
               if (!saved2.ok) throw new Error(saved2.error || '保存失败');
@@ -6773,7 +6805,7 @@ export function apply(ctx) {
         });
         reg({
           name: 'canvas_actor_save',
-          description: '把演员存入 AI 演员库（跨项目）：subject = {name 必填, desc?, gender?, age?, culture?, tags?, assetIds?, actor:{spec 必填, styles?[]}}。spec 会再校验；styles ≤12。存后画布「AI演员 → 我的演员」可见。',
+          description: '把演员存入 Host 侧 AI 演员库（跨项目，agent 可读写）：subject = {name 必填, desc?, gender?, age?, culture?, tags?, assetIds?, actor:{spec 必填, styles?[]}}。spec 会再校验；styles ≤12（每个造型只存被覆盖的字段）。用 canvas_actor_list 读回；画布面板展示宿主演员需打开面板同步（当前版本以 list 为准）。',
           parameters: {
             type: 'object',
             properties: {
@@ -6787,7 +6819,7 @@ export function apply(ctx) {
           async execute(args) {
             const r = await methods.actorSave(args);
             if (!r.ok) return { ok: false, text: '❌ ' + (r.error || '保存失败') };
-            return { ok: true, subjectId: r.subjectId, text: '✅ 已存入 AI 演员库：' + r.subjectId + '（' + r.summary + '；造型 ' + r.styles + ' 套）' };
+            return { ok: true, subjectId: r.subjectId, text: '✅ 已存入 Host 演员库：' + r.subjectId + '（' + r.summary + '；造型 ' + r.styles + ' 套）。用 canvas_actor_list 查看/继续编辑。' };
           },
         });
         reg({
