@@ -437,6 +437,8 @@ function compile(gl, type, src) {
 export function createActorRenderer(canvas, opts) {
   const gl = canvas.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: false });
   if (!gl) return null;
+  // WebGL1 需要扩展才能用 32 位索引（身体/头发网格顶点可能 >65535）
+  try { gl.getExtension('OES_element_index_uint'); } catch { /* 忽略 */ }
   const prog = gl.createProgram();
   gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VS));
   gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, FS));
@@ -556,7 +558,8 @@ export function createActorRenderer(canvas, opts) {
       gl.uniformMatrix4fv(loc.uModel, false, new Float32Array(model));
       gl.uniform3f(loc.uKeyDir, 0.45, 0.75, 0.55);
       gl.uniform3f(loc.uCamPos, eye[0], eye[1], eye[2]);
-      const nrmMat = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+      const cr = Math.cos(rot), sr = Math.sin(rot);
+      const nrmMat = new Float32Array([cr, 0, -sr, 0, 1, 0, sr, 0, cr]);
       gl.uniformMatrix3fv(loc.uNrmMat, false, nrmMat);
       const parts = [];
       for (const p of state.parts || []) {
