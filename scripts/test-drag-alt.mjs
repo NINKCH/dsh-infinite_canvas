@@ -131,8 +131,9 @@ const run = (movers) => {
     B: mkNode('B', 120, 0),
   };
   const S = { graph: { nodes } };
-  const fn = new Function('S', 'nodeEls', 'movers', `${pushBody}; resolvePushNow(movers); return S.graph.nodes;`);
-  return fn(S, new Map(), movers);
+  // syncGroupFramesAfterMove 在 client.js 里定义于 resolvePushNow 之后，不在此抽取段内——测试用桩替换
+  const fn = new Function('S', 'nodeEls', 'movers', 'syncGroupFramesAfterMove', `${pushBody}; resolvePushNow(movers); return S.graph.nodes;`);
+  return fn(S, new Map(), movers, () => {});
 };
 // 普通拖动：A 移到与 B 相交 → B 应被推开（y 或 x 变化）
 {

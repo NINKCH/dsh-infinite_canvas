@@ -13585,6 +13585,7 @@ function queueThumb(assetId) {
       //    上下左右同理：下节点上移碰到上节点 → 上节点实时上移；全程无弹跳，松手即定格。
       //    按住 Alt 时**整段禁用**（不推挤 = 允许覆盖穿过），松手后位置照旧保留，不会弹回。
       if (!noPush) resolvePushNow(movedIds, drag.snapCandidates);
+      syncGroupFramesAfterMove(movedIds); // 组框随成员自动伸缩（外移扩张/收拢收缩）
       if (movedIds.size) {
         // 边路径：合并到一帧一次，且只重算与移动节点相连的边
         scheduleEdgePaths(movedIds);
@@ -13902,7 +13903,54 @@ function queueThumb(assetId) {
         }
         frontier = next;
       }
+      syncGroupFramesAfterMove(movers); // 被推挤的成员同样触发组框自适应
       return movers;
+    }
+
+    /**
+     * 组框自适应（0.22 修复）：成员被拖动/推挤/改尺寸后，重算所属分组的包围盒——
+     *   节点外移 → 组框扩张始终包含成员；节点收拢 → 组框收缩（pad 24 沿用建组口径）。
+     *   折叠组不参与（折叠时成员隐藏，组框只是标题条）；拖组框整体时成员在 nodeStarts 里
+     *   相对位置锁定，无需重算（调用方以 movedIds 不含组 id 为准）。
+     *   直接写模型 + DOM（与拖动帧同款直写路径），并重算与该组相连的边。
+     */
+    function recomputeGroupFrames(movedIds) {
+      const groups = new Set();
+      for (const id of movedIds) {
+        const nd = S.graph.nodes[id];
+        if (!nd || nd.type === 'group') continue;
+        for (const g of Object.values(S.graph.nodes)) {
+          if (g.type !== 'group' || !(g.data && Array.isArray(g.data.members)) || g.data.collapsed) continue;
+          if (g.data.members.includes(id)) groups.add(g.id);
+        }
+      }
+      for (const gid of groups) {
+        const g = S.graph.nodes[gid];
+        const members = (g.data.members || []).map((mid) => S.graph.nodes[mid]).filter(Boolean);
+        if (!members.length) continue;
+        const pad = 24;
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        for (const m of members) {
+          x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y);
+          x1 = Math.max(x1, (m.x || 0) + (m.w || 360)); y1 = Math.max(y1, (m.y || 0) + (m.h || 96));
+        }
+        g.x = Math.round(x0 - pad); g.y = Math.round(y0 - pad);
+        g.w = Math.round(x1 - x0 + pad * 2);
+        g.h = Math.round(y1 - y0 + pad * 2);
+        const gel = nodeEls.get(gid);
+        if (gel) { gel.style.left = g.x + 'px'; gel.style.top = g.y + 'px'; gel.style.width = g.w + 'px'; gel.style.height = (g.data.collapsed ? 36 : g.h) + 'px'; }
+        for (const e of S.graph.edges) {
+          if (e.fromNode === gid || e.toNode === gid) {
+            const pp = edgePathEls.get(e.id);
+            if (pp) pp.setAttribute('d', edgePath(e));
+          }
+        }
+      }
+      return groups.size;
+    }
+    /** 拖动/推挤/尺寸变化后的统一入口：movedIds 里的成员（非组）触发所属组框重算。 */
+    function syncGroupFramesAfterMove(movedIds) {
+      try { recomputeGroupFrames(movedIds || []); } catch { /* 组框同步失败不影响拖动本身 */ }
     }
 
     /** 节点尺寸自适应：RO 上报最新尺寸（拖节点边、拉长内容输入框、流式长高、宽度变化都算），
@@ -13935,6 +13983,7 @@ function queueThumb(assetId) {
         if (Math.abs((nd.h || 0) - h) <= 1 && Math.abs((nd.w || 0) - w) <= 1) return;
         const first = !(nd.h || 0) && !(nd.w || 0);
         nd.w = w; nd.h = h;
+        syncGroupFramesAfterMove([id]); // 成员尺寸变化 → 组框自适应
         for (const e of S.graph.edges) {
           if (e.fromNode === id || e.toNode === id) {
             const p = edgePathEls.get(e.id);
@@ -21741,7 +21790,7 @@ const DIRECTOR_KEY_HELP = [
           ? h('div', { className: 'dshic-subj-empty' }, T(tab === 'mine' ? 'subjEmpty' : 'subjNoMatch'))
           : h('div', { className: 'dshic-subj-grid' },
               list.map((s) => h('div', { key: s.id, className: 'dshic-subj-card', 'data-subject': s.id },
-                h(s.actor ? h(ActorThumb, { spec: s.actor }) : h(SubjectThumb, { assetId: (s.assetIds || [])[0], name: s.name })),
+                s.actor ? h(ActorThumb, { spec: s.actor }) : h(SubjectThumb, { assetId: (s.assetIds || [])[0], name: s.name }),
                 h('div', { className: 'dshic-subj-body' },
                   h('div', { className: 'dshic-subj-name', title: s.name }, s.name),
                   h('div', { className: 'dshic-subj-meta' },
@@ -26545,6 +26594,9 @@ const DIRECTOR_KEY_HELP = [
           };
           // 多画布：文档 key 抽象 + 画布清单/切换/增删改（canvasId=null → key 就是 projectId，旧数据零迁移）
           window.__DSH_IC_CANVAS__ = {
+            recomputeGroupFrames,
+            setStateForTest: (patch) => { try { S.graph.nodes = JSON.parse(JSON.stringify(patch.nodes)); S.graph.edges = patch.edges || []; if (patch.view) V = patch.view; notify(); } catch { /* 测试注入失败忽略 */ } },
+            stateForTest: () => JSON.parse(JSON.stringify({ nodes: S.graph.nodes, edges: S.graph.edges })),
             DEFAULT_CANVAS_ID, canvasDocKey, activeCanvasId, activeGraphKey, listCanvases, switchCanvas,
             switchProject, projectCanvases, canvasNameFor, createCanvasNamed, renameCanvasNamed, deleteCanvasNamed,
             hydrateCanvasFromHost, defaultCanvasNameFor, defaultCanvasDeleted, firstCanvasId,

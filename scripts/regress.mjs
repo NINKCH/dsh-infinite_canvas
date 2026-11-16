@@ -158,6 +158,8 @@ const SUITE = [
   { name: 'test-actor-tools.mjs', desc: 'canvas_actor_* 工具契约：render/draft/save/list/style/图片诚实失败' },
   // --- 3D-BOX 场景脚本（0.22 Track B）---
   { name: 'test-director-script.mjs', desc: '场景脚本：Host vm 安全/超时/上限/白名单/确定性/action=script/brief 参考图' },
+  // --- 画布分组（0.22 修复）---
+  { name: 'test-group-frame.mjs', desc: '组框随成员自动伸缩（外移扩张/收拢收缩/折叠跳过）+ 拖动帧/推挤/尺寸三处接线' },
 ];
 
 const SKIP_MARKERS = [/跳过/, /\bSKIP\b/i, /缺前置/, /未找到.*canvas\.db/];

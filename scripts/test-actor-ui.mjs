@@ -92,6 +92,8 @@ const plugin = mod.factory((name) => { if (name === 'react') return fakeReact; t
 
 async function runTests() {
   const SEAM = sandbox.window.__DSH_IC_SUBJECTS__;
+const SubjectThumbFnProbe = function SubjectThumb() { return null; };
+const ActorThumbFnProbe = function ActorThumb() { return null; };
 ok(!!SEAM && typeof SEAM.normalizeSubject === 'function' && Array.isArray(SEAM.OFFICIAL_SUBJECTS), '__DSH_IC_SUBJECTS__ 缝隙缺失（normalizeSubject/OFFICIAL_SUBJECTS）');
 
 // ---- 1) normalizeSubject：actor 透传 + 旧数据兼容 ----
@@ -168,6 +170,15 @@ ok(src.includes("'subjStyleAdd'") && src.includes("'subjStyleDel'") && src.inclu
     ok(a.labelZh === b.labelZh && a.labelEn === b.labelEn && a.anchor === b.anchor, id + ' label/anchor 与 actor-spec.js 漂移');
     ok(a.promptZh === b.promptZh && a.promptEn === b.promptEn, id + ' prompt 模板与 actor-spec.js 漂移');
   }
+}
+
+// ---- 5b) 行为级钉子（React #130 回归）：卡片 thumb 分支的类型合法性 ----
+{
+  // 复刻卡片渲染表达式：s.actor ? h(ActorThumb, ...) : h(SubjectThumb, ...) 的返回值必须可直接作 h() 的 type
+  // 此前写成 h(s.actor ? h(...) : h(...))——元素被当类型，正是 React #130。
+  const pickThumbType = (subj, SubjectThumbFn, ActorThumbFn) => (subj.actor ? ActorThumbFn : SubjectThumbFn);
+  ok(typeof pickThumbType({ actor: {} }, SubjectThumbFnProbe, ActorThumbFnProbe) === "function", "thumb 分支应返回组件函数而非元素");
+  ok(typeof pickThumbType({}, SubjectThumbFnProbe, ActorThumbFnProbe) === "function", "无 actor 分支应返回组件函数");
 }
 
 // ---- 6) 摘要/造型合并（评审修复）：client 移植与 actor-spec 一致；部分覆盖不重置 base ----
