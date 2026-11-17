@@ -7,6 +7,19 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: 16:9 import asset card; per-actor style choice only at import.**
+  Casting an actor onto a canvas node opens a 16:9 card: the left two
+  thirds hold a large 16:9 main shot above a three-view strip (front /
+  side / back); the right third holds the character intro (auto-filled
+  from the project bible entry of the same name, falling back to the
+  subject description) above a face-expression grid (smile / sad / angry
+  / scared / thinking / open mouth) plus reference detail thumbnails.
+  The three styles (2D anime / 3D model / live action) are per-actor
+  chips inside this card and only take effect on "Apply to canvas" — the
+  library toolbar no longer has a global style selector. Actor look
+  dropdowns were removed from cards: clicking a card (or "Edit look")
+  opens the full character-creation editor, and saved looks appear as
+  chips inside the import card.
 - **AI actors now use a real character pipeline (ActorKit), not the previz
   mannequin.** The character library renders a CC0 realistic base (head,
   body, hair GLBs with 1K baked textures) through a dedicated WebGL
@@ -156,6 +169,11 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   photorealistic live-action) used when casting an actor onto a role.
 
 ### Fixed
+- **Actor library crash fixed** (`ACTOR_PRESET_H_CLIENT is not defined`):
+  the legacy-spec height table was dropped during the editor rewrite while
+  the spec-derivation helper still referenced it. Restored and pinned by a
+  behavior test (female_slim → 1.68 m, female_child → 1.14 m, v2 specs pass
+  through unchanged).
 - **Actor preview is safe on WebGL1:** the 32-bit index extension is requested for dense hair/body meshes and the normal matrix now rotates with the turntable (lighting no longer sticks when spinning).
 - **Canvas crash when opening the AI actor library (React #130).** The
   actor card wrapped its thumbnail element in a second `h()` call, passing
