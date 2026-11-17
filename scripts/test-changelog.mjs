@@ -134,6 +134,7 @@ const COVERAGE = [
   { sha: '0ac584a', keys: [/ActorKit|real character pipeline|morph list|sparse-storage/i] },
   { sha: 'c754445', keys: [/WebGL1|32-bit index|normal matrix/i] },
   { sha: '37cdfdb', keys: [/16:9 import asset card|ACTOR_PRESET_H_CLIENT|per-actor style/i] },
+  { sha: 'd730c8b', keys: [/game-style character creation screen|icon rail|swatch palettes|look cards/i] },
 ];
 for (const c of COVERAGE) {
   ok(c.keys.some((re) => re.test(coverageText)), '未发版提交 ' + c.sha + ' 在 CHANGELOG（Unreleased 或最新已发布段）里找不到对应记录（补记不全）');

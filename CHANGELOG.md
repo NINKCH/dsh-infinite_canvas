@@ -7,6 +7,17 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: full-screen game-style character creation screen.** Clicking
+  an actor card now opens a full-viewport creator (dark studio theme)
+  instead of a form modal: a left icon rail with five categories (look /
+  hair / outfit / expression / looks), an options list built from game
+  item rows — body-preset cards, circular colour swatch palettes for skin/
+  hair/outfit tints, and expression rows with small rendered face
+  thumbnails — a large centre 3D preview with turntable and zoom, a right
+  detail pane showing the selected category, equipped summary and look
+  count, and a bottom strip of rendered look cards (base + saved looks)
+  with reset/save. Native browser widgets (selects, colour pickers) are
+  gone from the creator; colours are palettes and expressions are sliders.
 - **AI actors: 16:9 import asset card; per-actor style choice only at import.**
   Casting an actor onto a canvas node opens a 16:9 card: the left two
   thirds hold a large 16:9 main shot above a three-view strip (front /
