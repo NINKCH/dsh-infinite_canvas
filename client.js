@@ -1196,6 +1196,9 @@ function revealCanvasInRight() {
       'actorShowHair': '显示头发',
       'actorColorSkin': '肤色（乘色）',
       'actorTintHint': '颜色按乘色叠加：白色 = 保留贴图原色',
+      'actorImportNeedTarget': '先选中一个图片/视频节点作为目标',
+      'actorImportNoBible': '设定集暂无该角色介绍',
+      'actorImportApply': '应用到画布',
       'actorCatBody': '体型',
       'actorCatHeight': '身高',
       'actorCatShape': '身材',
@@ -2561,6 +2564,9 @@ function revealCanvasInRight() {
       'actorShowHair': 'Show hair',
       'actorColorSkin': 'Skin (multiply)',
       'actorTintHint': 'Colors multiply the texture: white keeps the original look',
+      'actorImportNeedTarget': 'Select an image or video node as the target first',
+      'actorImportNoBible': 'No bible entry for this actor yet',
+      'actorImportApply': 'Apply to canvas',
       'actorCatBody': 'Body type',
       'actorCatHeight': 'Height',
       'actorCatShape': 'Proportions',
@@ -3796,6 +3802,29 @@ body[data-ds-dark-theme] .dshic-inline-input{border-color:var(--dsw-alias-border
 .dshic-audio-title{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);}
 .dshic-audio-ctl{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dsw-alias-label-secondary);}
 .dshic-audio-ctl input[type="range"]{flex:1;min-width:40px;}
+/* AI 演员导入资产卡（0.22）：16:9 — 左 2/3（上主图 2/3 高 + 下三视图 1/3 高）/ 右 1/3（介绍 + 表情） */
+.dshic-actor-import{width:min(1180px,94vw);aspect-ratio:16/9;max-height:92vh;padding:0;display:flex;flex-direction:column;overflow:hidden;}
+.dshic-actor-import-body{flex:1;min-height:0;display:flex;}
+.dshic-actor-import-left{width:66.666%;display:flex;flex-direction:column;min-width:0;background:#20242b;}
+.dshic-actor-import-main{flex:2;min-height:0;position:relative;display:flex;align-items:center;justify-content:center;}
+.dshic-actor-import-main img{max-width:100%;max-height:100%;object-fit:contain;display:block;}
+.dshic-actor-import-loading{font-size:12px;color:rgba(255,255,255,.5);}
+.dshic-actor-import-views{flex:1;display:flex;gap:6px;padding:6px;min-height:0;border-top:1px solid var(--dsw-alias-border-l1);}
+.dshic-actor-import-view{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:2px;}
+.dshic-actor-import-view img{flex:1;min-height:0;max-width:100%;object-fit:contain;}
+.dshic-actor-import-view span{font-size:10px;color:var(--dsw-alias-label-tertiary);}
+.dshic-actor-import-right{width:33.333%;display:flex;flex-direction:column;min-width:0;border-left:1px solid var(--dsw-alias-border-l1);}
+.dshic-actor-import-intro{flex:1;min-height:0;overflow:auto;padding:12px;}
+.dshic-actor-import-name{font-size:16px;font-weight:600;}
+.dshic-actor-import-meta{font-size:11px;color:var(--dsw-alias-label-tertiary);margin:2px 0 8px;}
+.dshic-actor-import-desc{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);white-space:pre-wrap;}
+.dshic-actor-import-exprs{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px;overflow:auto;border-top:1px solid var(--dsw-alias-border-l1);}
+.dshic-actor-import-expr{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:64px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;overflow:hidden;background:#262a31;}
+.dshic-actor-import-expr img{width:100%;height:100%;object-fit:cover;}
+.dshic-actor-import-expr span{position:absolute;left:2px;bottom:1px;font-size:9px;color:rgba(255,255,255,.75);}
+.dshic-actor-import-foot{display:flex;gap:6px;align-items:center;padding:8px 10px;border-top:1px solid var(--dsw-alias-border-l1);flex-wrap:wrap;}
+.dshic-actor-import-looks,.dshic-actor-import-styles{display:flex;gap:4px;align-items:center;}
+.dshic-actor-import-msg{flex:1;min-width:80px;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* AI 演员外观编辑器（0.22）：左分类 / 中实时 3D / 底部动作 */
 .dshic-actor-editor{display:flex;flex-direction:row;width:min(1080px,94vw);height:min(720px,90vh);padding:0;overflow:hidden;}
 .dshic-actor-edit-left{width:300px;flex:none;overflow:auto;padding:10px 12px;border-right:1px solid var(--dsw-alias-border-l1);}
@@ -22064,6 +22093,95 @@ const DIRECTOR_KEY_HELP = [
       );
     }
 
+    // ============================================================
+    // 演员导入弹窗（0.22）：16:9 资产卡 —— 左侧 2/3（上大主图 2/3 高 + 下三视图 1/3 高），
+    // 右侧 1/3（上角色介绍=设定集同名条目自动插入；下表情多视图+细节图）；底部三风格 + 应用。
+    // 三风格只在这里出现（每个演员自己的导入卡），不是库的全局筛选。
+    // ============================================================
+    const ACTOR_IMPORT_EXPRESSIONS = [
+      ['Happy', '微笑'], ['Sad', '难过'], ['Angry', '生气'],
+      ['Scared', '惊恐'], ['Thinking', '思考'], ['Mouth_Large_Opened', '张嘴'],
+    ];
+    function ActorImportDialog({ subject, targetNodeId, onClose }) {
+      const baseSpec = subject && subject.actor && subject.actor.spec ? actorRenderSpec(subject) : EMPTY_ACTOR_SPEC_CLIENT;
+      const [style, setStyle] = useState('live');
+      const [lookId, setLookId] = useState('');
+      const [shots, setShots] = useState({ main: '', views: ['', '', ''], exprs: [], details: [] });
+      const [msg, setMsg] = useState('');
+      useEffect(() => {
+        let alive = true;
+        (async () => {
+          try {
+            const viewsAngles = [0, Math.PI / 2, Math.PI];
+            const main = await actorShot(baseSpec, 0.35, 1024, 576);
+            const views = [];
+            for (const a of viewsAngles) views.push(await actorShot(baseSpec, a, 480, 640));
+            const exprs = [];
+            for (const [morph] of ACTOR_IMPORT_EXPRESSIONS) {
+              const sp = Object.assign({}, baseSpec, { morphs: Object.assign({}, baseSpec.morphs || {}, { [morph]: 1 }) });
+              exprs.push(await actorShot(sp, 0.1, 240, 240));
+            }
+            if (alive) setShots({ main, views, exprs, details: (subject && subject.assetIds) || [] });
+          } catch (e) { if (alive) setMsg(String((e && e.message) || e)); }
+        })();
+        return () => { alive = false; };
+      }, []);
+      // 设定集介绍：同项目设定集里的同名角色描述（没有则用演员自己的 desc）
+      const bible = loadBible(S.activeId);
+      const bibleChar = ((bible && bible.characters) || []).find((c) => String((c && c.name) || '').trim() === String(subject && subject.name || '').trim());
+      const intro = (bibleChar && bibleChar.desc) || (subject && subject.desc) || '';
+      const styles = (subject && subject.actor && Array.isArray(subject.actor.styles)) ? subject.actor.styles : [];
+      const look = styles.find((x) => x.id === lookId) || null;
+      const doApply = async () => {
+        if (!targetNodeId) { setMsg(T('actorImportNeedTarget')); return; }
+        try {
+          const merged = look ? mergeActorOverride(baseSpec, look.specOverride) : baseSpec;
+          const n = await applySubjectToCanvas(subject, targetNodeId, { style, actorSpec: merged });
+          if (n) { closeStudioModal(); onClose(); }
+        } catch (e) { setMsg(String((e && e.message) || e)); }
+      };
+      return h('div', { className: 'dshic-modal-overlay', onPointerDown: (e) => { if (e.target === e.currentTarget) onClose(); } },
+        h('div', { className: 'dshic-modal dshic-actor-import', 'data-role': 'actor-import' },
+          h('div', { className: 'dshic-actor-import-body' },
+            h('div', { className: 'dshic-actor-import-left' },
+              h('div', { className: 'dshic-actor-import-main', 'data-role': 'actor-import-main' },
+                shots.main ? h('img', { src: shots.main, alt: '' }) : h('div', { className: 'dshic-actor-import-loading' }, T('storageLoading'))),
+              h('div', { className: 'dshic-actor-import-views', 'data-role': 'actor-import-views' },
+                ['正面', '侧面', '背面'].map((label, i) => h('div', { key: label, className: 'dshic-actor-import-view' },
+                  shots.views[i] ? h('img', { src: shots.views[i], alt: '' }) : null,
+                  h('span', null, label))))),
+            h('div', { className: 'dshic-actor-import-right' },
+              h('div', { className: 'dshic-actor-import-intro', 'data-role': 'actor-import-intro' },
+                h('div', { className: 'dshic-actor-import-name' }, (subject && subject.name) || ''),
+                h('div', { className: 'dshic-actor-import-meta' },
+                  [(subject && subject.gender) === 'male' ? T('subjMale') : (subject && subject.gender) === 'female' ? T('subjFemale') : '',
+                    (subject && subject.age) ? T((subject.age === 'child' ? 'subjChild' : subject.age === 'youth' ? 'subjYouth' : subject.age === 'middle' ? 'subjMiddle' : 'subjElder')) : '',
+                    (subject && subject.tags || []).join(' · ')].filter(Boolean).join(' · ')),
+                intro ? h('div', { className: 'dshic-actor-import-desc' }, intro) : h('div', { className: 'dshic-hint' }, T('actorImportNoBible'))),
+              h('div', { className: 'dshic-actor-import-exprs', 'data-role': 'actor-import-exprs' },
+                ACTOR_IMPORT_EXPRESSIONS.map(([, zh], i) => h('div', { key: zh, className: 'dshic-actor-import-expr' },
+                  shots.exprs[i] ? h('img', { src: shots.exprs[i], alt: '' }) : null,
+                  h('span', null, zh))),
+                (shots.details || []).slice(0, 3).map((aid) => h('div', { key: aid, className: 'dshic-actor-import-expr' },
+                  h(SubjectThumb, { assetId: aid, name: '' }))))),
+          ),
+          h('div', { className: 'dshic-actor-import-foot' },
+            h('div', { className: 'dshic-actor-import-looks' },
+              h('button', { type: 'button', className: cls('dshic-mini', !lookId && 'is-on'), 'data-role': 'actor-import-look', onClick: () => setLookId('') }, T('subjStyleBase')),
+              styles.map((st) => h('button', { key: st.id, type: 'button', className: cls('dshic-mini', lookId === st.id && 'is-on'), 'data-role': 'actor-import-look', onClick: () => setLookId(st.id) }, st.name || st.id))),
+            h('div', { className: 'dshic-flex' }),
+            h('div', { className: 'dshic-actor-import-styles', 'data-role': 'actor-import-style-chips' },
+              Object.keys(ACTOR_EXPORT_STYLES).map((k) => h('button', {
+                key: k, type: 'button', className: cls('dshic-mini', style === k && 'is-on'),
+                'data-role': 'actor-import-style', onClick: () => setStyle(k),
+              }, effLang() !== 'en' ? ACTOR_EXPORT_STYLES[k].labelZh : ACTOR_EXPORT_STYLES[k].labelEn))),
+            h('span', { className: 'dshic-actor-import-msg', 'data-role': 'actor-import-msg' }, msg || (targetNodeId ? '' : T('actorImportNeedTarget'))),
+            h('button', { type: 'button', className: 'dshic-btn dshic-btn-outline', onClick: onClose }, T('batchClose')),
+            h('button', { type: 'button', className: 'dshic-btn dshic-primary', 'data-role': 'actor-import-apply', disabled: !targetNodeId, onClick: doApply }, T('actorImportApply'))),
+        ),
+      );
+    }
+
     function SubjectsTab({ targetNodeId }) {
       const [tab, setTab] = useState('mine');
       const [q, setQ] = useState('');
@@ -22073,9 +22191,8 @@ const DIRECTOR_KEY_HELP = [
       const [editing, setEditing] = useState(null);
       const [linkFor, setLinkFor] = useState(null);
       const [busy, setBusy] = useState(false);
-      const [styleSel, setStyleSel] = useState(() => lsGet('dsh-ic:actorStyle', 'live')); // 导出到角色三风格（持久化）
-      const [stylePick, setStylePick] = useState({}); // 每演员当前造型（卡片内 select；''=基准造型）
-      const [editorFor, setEditorFor] = useState(null); // 外观编辑器（点「调造型」）
+      const [editorFor, setEditorFor] = useState(null); // 外观编辑器（点卡片/「调造型」）
+      const [importFor, setImportFor] = useState(null); // 导入资产卡（三风格选择在这里）
       const zh = effLang() !== 'en';
       const bible = loadBible(S.activeId);
       const series = (bible.characters || []).filter((c) => c && String(c.name || '').trim()).map((c) => normalizeSubject({
@@ -22106,9 +22223,6 @@ const DIRECTOR_KEY_HELP = [
           h('option', { value: '' }, T('subjFilterAll')), h('option', { value: 'child' }, T('subjChild')), h('option', { value: 'youth' }, T('subjYouth')), h('option', { value: 'middle' }, T('subjMiddle')), h('option', { value: 'elder' }, T('subjElder'))),
         h('select', { className: 'dshic-select', value: culture, onChange: (e) => setCulture(e.target.value), onPointerDown: (e) => e.stopPropagation() },
           h('option', { value: '' }, T('subjFilterAll')), h('option', { value: 'asia' }, T('subjAsia')), h('option', { value: 'west' }, T('subjWest')), h('option', { value: 'other' }, T('subjOtherCulture'))),
-        h('select', { className: 'dshic-select', 'data-role': 'actor-export-style', title: T('subjExportStyle'), value: styleSel,
-          onChange: (e) => { setStyleSel(e.target.value); lsSet('dsh-ic:actorStyle', e.target.value); }, onPointerDown: (e) => e.stopPropagation() },
-          Object.keys(ACTOR_EXPORT_STYLES).map((k) => h('option', { key: k, value: k }, effLang() !== 'en' ? ACTOR_EXPORT_STYLES[k].labelZh : ACTOR_EXPORT_STYLES[k].labelEn))),
         h('div', { className: 'dshic-flex' }),
         tab === 'mine' ? h('button', { type: 'button', className: 'dshic-btn dshic-primary', onClick: () => setEditing(emptySubject()), onPointerDown: (e) => e.stopPropagation() }, T('subjNew')) : null,
         tab === 'series' && series.length ? h('button', {
@@ -22137,10 +22251,8 @@ const DIRECTOR_KEY_HELP = [
         } finally { setBusy(false); }
       }
       const apply = async (s) => {
-        const pickId = stylePick[s.id] || '';
-        const pick = s.actor && Array.isArray(s.actor.styles) ? s.actor.styles.find((x) => x.id === pickId) : null;
-        const mergedSpec = s.actor && s.actor.spec ? (pick ? mergeActorOverride(s.actor.spec, pick.specOverride) : s.actor.spec) : null;
-        const n = await applySubjectToCanvas(s, targetNodeId || '', { style: styleSel, actorSpec: mergedSpec });
+        if (s.actor) { setImportFor(s); return; } // 演员：先打开导入资产卡（三风格在这里选）
+        const n = await applySubjectToCanvas(s, targetNodeId || '', {});
         if (n && targetNodeId) closeStudioModal();
       };
       const saveDraft = () => {
@@ -22159,7 +22271,8 @@ const DIRECTOR_KEY_HELP = [
         list.length === 0
           ? h('div', { className: 'dshic-subj-empty' }, T(tab === 'mine' ? 'subjEmpty' : 'subjNoMatch'))
           : h('div', { className: 'dshic-subj-grid' },
-              list.map((s) => h('div', { key: s.id, className: 'dshic-subj-card', 'data-subject': s.id },
+              list.map((s) => h('div', { key: s.id, className: 'dshic-subj-card', 'data-subject': s.id,
+                onClick: (e) => { if (!s.actor) return; if (e.target && e.target.closest && e.target.closest('button,select,input,textarea,a')) return; setEditorFor(s); } },
                 s.actor ? h(ActorThumb, { spec: s.actor }) : h(SubjectThumb, { assetId: (s.assetIds || [])[0], name: s.name }),
                 h('div', { className: 'dshic-subj-body' },
                   h('div', { className: 'dshic-subj-name', title: s.name }, s.name),
@@ -22172,13 +22285,6 @@ const DIRECTOR_KEY_HELP = [
                     s.actor && s.actor.styles && s.actor.styles.length ? ' · ' + T('subjStylesN').replace('{n}', String(s.actor.styles.length)) : '',
                     s.voiceAssetId ? ' · ' + T('subjVoice') : ''),
                   s.desc ? h('div', { className: 'dshic-subj-desc', title: s.desc }, s.desc) : null,
-                  s.actor && Array.isArray(s.actor.styles) && s.actor.styles.length
-                    ? h('select', { className: 'dshic-select', 'data-role': 'actor-style-pick', value: stylePick[s.id] || '',
-                        onPointerDown: (e) => e.stopPropagation(),
-                        onChange: (e) => setStylePick((m) => ({ ...m, [s.id]: e.target.value })) },
-                      h('option', { value: '' }, T('subjStyleBase')),
-                      s.actor.styles.map((st) => h('option', { key: st.id, value: st.id }, st.name || st.id)))
-                    : null,
                   (s.tags || []).length ? h('div', { className: 'dshic-subj-tags' }, s.tags.slice(0, 4).map((t) => h('span', { key: t, className: 'dshic-tag' }, t))) : null,
                   h('div', { className: 'dshic-subj-actions' },
                     tab === 'mine'
@@ -22192,6 +22298,7 @@ const DIRECTOR_KEY_HELP = [
                       : tab === 'series'
                         ? h('button', { type: 'button', className: 'dshic-mini is-ghost', disabled: busy, onClick: async () => { await importOne(s); toast(T('subjSaved')); } }, Ic('plus', 11), T('subjImport'))
                         : h('button', { type: 'button', className: 'dshic-mini is-ghost', onClick: () => setEditing({ ...s, id: '' }) }, Ic('plus', 11), T('subjUseTemplate')),
+                      s.actor && tab === 'official' ? h('button', { type: 'button', className: 'dshic-mini is-ghost', 'data-role': 'actor-import-open', onClick: () => setImportFor(s) }, Ic('image', 11), T('subjApply')) : null,
                       s.actor ? h('button', { type: 'button', className: 'dshic-mini is-ghost', 'data-role': 'actor-edit', onClick: () => setEditorFor(s) }, Ic('users', 11), T('actorEdit')) : null))))),
         editing
           ? h('div', { className: 'dshic-modal-overlay', onPointerDown: (e) => { if (e.target === e.currentTarget) setEditing(null); } },
@@ -22228,6 +22335,7 @@ const DIRECTOR_KEY_HELP = [
                   h('button', { type: 'button', className: 'dshic-btn dshic-primary', disabled: !String(editing.name || '').trim(), onClick: saveDraft }, T('subjSave')))))
           : null,
         editorFor ? h(ActorEditor, { subject: editorFor, onClose: () => setEditorFor(null) }) : null,
+        importFor ? h(ActorImportDialog, { subject: importFor, targetNodeId, onClose: () => setImportFor(null) }) : null,
         linkFor ? h(BibleLinkDialog, {
           entry: linkFor,
           onApply: async (assetIds) => {
@@ -23553,6 +23661,44 @@ const DIRECTOR_KEY_HELP = [
           await new Promise((res) => setTimeout(res, 500));
           q.r.draw();
           const url = q.cv.toDataURL('image/jpeg', 0.86);
+          ACTOR_KIT_THUMB_CACHE.set(key, url);
+          return url;
+        });
+        q.chain = job.catch(() => '');
+        return job.catch(() => '');
+      });
+    }
+    const ACTOR_PRESET_H_CLIENT = {
+      male_standard: 1.78, female_standard: 1.65, male_teen: 1.58, female_teen: 1.52,
+      male_child: 1.16, female_child: 1.14, male_slim: 1.80, female_slim: 1.68,
+      male_muscular: 1.82, female_muscular: 1.70, male_plump: 1.74, female_plump: 1.62,
+    };
+    /** 单张演员镜头（导入资产卡用）：共享离屏渲染器，角度/尺寸可调，缓存同 key。 */
+    function actorShot(spec, angle, w, h) {
+      const key = 'shot|' + w + 'x' + h + '|' + Number(angle).toFixed(3) + '|' + JSON.stringify(spec || {});
+      if (ACTOR_KIT_THUMB_CACHE.has(key)) return Promise.resolve(ACTOR_KIT_THUMB_CACHE.get(key));
+      if (!ACTOR_THUMB_QUEUE) {
+        ACTOR_THUMB_QUEUE = (async () => {
+          const pack = await loadActorPack();
+          const cv = document.createElement('canvas');
+          cv.width = 240; cv.height = 340;
+          const r = pack.kit.createActorRenderer(cv);
+          return { pack, cv, r, chain: Promise.resolve() };
+        })();
+      }
+      return ACTOR_THUMB_QUEUE.then((q) => {
+        const job = q.chain.then(async () => {
+          if (!q.r) throw new Error('渲染器不可用');
+          if (q.cv.width !== w) q.cv.width = w;
+          if (q.cv.height !== h) q.cv.height = h;
+          const sp = actorRenderSpec(spec);
+          q.r.setState({ parts: q.pack.parts, textures: q.pack.textures, weights: sp.morphs || {}, tints: sp.colors || {}, height: sp.height || 1.78, showHair: sp.showHair !== false });
+          q.r.setRotation(Number(angle) || 0);
+          q.r.setZoom(1.05);
+          q.r.draw();
+          await new Promise((res) => setTimeout(res, 450));
+          q.r.draw();
+          const url = q.cv.toDataURL('image/jpeg', 0.9);
           ACTOR_KIT_THUMB_CACHE.set(key, url);
           return url;
         });
@@ -26939,7 +27085,7 @@ const DIRECTOR_KEY_HELP = [
           // IC-01：下载侧扩展名判定的纯函数出口（供 scripts/test-download-ext.mjs 直接断言）
           window.__DSH_IC_MEDIA__ = { extForDownload };
           // 跨项目角色库：组件 + 数据层出口（供 test-panel-layout / test-subjects 直渲染与断言）
-          window.__DSH_IC_SUBJECTS__ = { SubjectsTab, normalizeSubject, loadSubjects, upsertSubject, removeSubject, OFFICIAL_SUBJECTS, EXPORT_STYLES: ACTOR_EXPORT_STYLES, describeActorSpec: describeActorSpecClient, mergeActorOverride, EMPTY_SPEC: EMPTY_ACTOR_SPEC_CLIENT, diffActorOverride, ActorEditor, actorRenderSpec };
+          window.__DSH_IC_SUBJECTS__ = { SubjectsTab, normalizeSubject, loadSubjects, upsertSubject, removeSubject, OFFICIAL_SUBJECTS, EXPORT_STYLES: ACTOR_EXPORT_STYLES, describeActorSpec: describeActorSpecClient, mergeActorOverride, EMPTY_SPEC: EMPTY_ACTOR_SPEC_CLIENT, diffActorOverride, ActorEditor, actorRenderSpec, ActorImportDialog, actorShot };
           // 确定性图像工具：能力注册表 + 本地超分（供 scripts/test-image-tools.mjs 直接断言）
           window.__DSH_IC_IMGTOOLS__ = { IMAGE_TOOL_CAPS, imageToolCaps, upscaleImageBlob };
           // 工作流工具箱：保存/插入/资产重映射（供 scripts/test-workflows.mjs 真实执行）

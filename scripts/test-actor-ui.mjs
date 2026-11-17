@@ -87,6 +87,13 @@ const plugin = mod.factory((name) => { if (name === 'react') return fakeReact; t
   for (let i = 0; i < 10 && !sandbox.window.__DSH_IC_SUBJECTS__; i++) {
     await new Promise((r) => setTimeout(r, 20));
   }
+  // ACTOR_PRESET_H_CLIENT 未定义回归（图1 报错）：旧 spec 推导身高必须可用
+  try {
+    ok(sandbox.window.__DSH_IC_SUBJECTS__ && sandbox.window.__DSH_IC_SUBJECTS__.actorRenderSpec && sandbox.window.__DSH_IC_SUBJECTS__.actorRenderSpec({ body: { preset: 'female_slim' } }).height === 1.68, 'actorRenderSpec 旧 spec 身高推导失败（female_slim 应为 1.68）');
+    ok(sandbox.window.__DSH_IC_SUBJECTS__.actorRenderSpec({ body: { preset: 'female_child' } }).height === 1.14, 'actorRenderSpec 旧 spec 身高推导失败（female_child 应为 1.14）');
+    ok(!!sandbox.window.__DSH_IC_SUBJECTS__.actorRenderSpec({ base: 'vitruvian', height: 1.9 }).base, 'actorRenderSpec 应直通 v2 spec');
+    ok(typeof sandbox.window.__DSH_IC_SUBJECTS__.ActorImportDialog === 'function' && typeof sandbox.window.__DSH_IC_SUBJECTS__.actorShot === 'function', '缺导入资产卡/镜头渲染导出');
+  } catch (e) { ok(false, 'actorRenderSpec 行为测试崩溃：' + String((e && e.message) || e)); }
   await runTests();
 })();
 
@@ -145,12 +152,19 @@ ok(/async function applySubjectToCanvas\(subject, targetNodeId, opts\)/.test(src
 ok(/const styleId = opts && opts\.style && ACTOR_EXPORT_STYLES\[opts\.style\] \? opts\.style : 'live';/.test(src), 'style 缺省应回退 live');
 ok(/g\.data\.prompt = \(cur \? cur \+ ' ' : ''\) \+ mention \+ ' ' \+ styleText;/.test(src), '应把风格模板注入目标节点 prompt');
 ok(/if \(!ids\.length && !sub\.actor\) \{ toast\(T\('subjNoAssets'\)\); return 0; \}/.test(src), '无参考图早退应放过 AI 演员（actor 允许纯提示词注入）');
-ok(/applySubjectToCanvas\(s, targetNodeId \|\| '', \{ style: styleSel, actorSpec: mergedSpec \}\)/.test(src), 'SubjectsTab 应用应传选中风格与合并造型 spec');
-ok(/'data-role': 'actor-export-style'/.test(src), '缺导出风格选择器（data-role actor-export-style）');
-ok(/'data-role': 'actor-style-pick'/.test(src), '缺每演员造型选择器（data-role actor-style-pick）');
-ok(/mergeActorOverride\(s\.actor\.spec, pick\.specOverride\)/.test(src), '应用未按选中造型合并 spec');
+ok(/applySubjectToCanvas\(subject, targetNodeId, \{ style, actorSpec: merged \}\)/.test(src), '导入弹窗应用未传风格与合并造型');
+ok(!/'data-role': 'actor-export-style'/.test(src), '库工具栏不应再有全局风格下拉（风格只在导入资产卡）');
+ok(/'data-role': 'actor-import-style-chips'/.test(src) && /'data-role': 'actor-import-style'/.test(src), '导入资产卡缺三风格选择（chips）');
+ok(!/'data-role': 'actor-style-pick'/.test(src), '演员卡不应再有造型下拉框（应为卡片点击进编辑器）');
+ok(/'data-role': 'actor-import-look'/.test(src), '导入资产卡缺造型 chips');
+ok(/mergeActorOverride\(baseSpec, look\.specOverride\)/.test(src), '导入未按选中造型合并 spec');
 ok(src.includes("'subjNeedTarget'") && src.includes("'subjStyleBase'"), '缺 subjNeedTarget/subjStyleBase 词条');
-ok(/lsSet\('dsh-ic:actorStyle', e\.target\.value\)/.test(src), '风格选择应持久化到 localStorage');
+ok(/'data-role': 'actor-import'/.test(src) && /aspect-ratio:16\/9/.test(src), '缺 16:9 导入资产卡（data-role actor-import）');
+ok(/dshic-actor-import-main[\s\S]{0,400}dshic-actor-import-views/.test(src), '导入资产卡缺 主图/三视图 结构');
+ok(/'data-role': 'actor-import-exprs'/.test(src), '导入资产卡缺表情多视图');
+ok(/loadBible\(S\.activeId\)[\s\S]{0,600}bibleChar/.test(src), '导入资产卡未插入设定集介绍');
+ok(/function actorShot\(/.test(src) && /actorShot\(baseSpec, 0\.35, 1024, 576\)/.test(src), '导入资产卡主图未用 actorShot 渲染');
+ok(/s\.actor \? h\(ActorThumb/.test(src) && /setEditorFor\(s\)/.test(src), '演员卡缺点击进编辑器');
 ok(src.includes("'subjStyleOnly'") && src.includes("'subjExportStyle'"), '缺 subjStyleOnly/subjExportStyle 词条（zh）');
 
 // ---- 5) A8 造型库：编辑卡造型编辑器 + i18n ----
