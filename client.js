@@ -3802,6 +3802,59 @@ body[data-ds-dark-theme] .dshic-inline-input{border-color:var(--dsw-alias-border
 .dshic-audio-title{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);}
 .dshic-audio-ctl{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dsw-alias-label-secondary);}
 .dshic-audio-ctl input[type="range"]{flex:1;min-width:40px;}
+/* AI 演员角色创建页（0.22）：全屏游戏式 —— 左图标栏+选项列表 / 中预览 / 右详情 / 底造型卡 */
+.dshic-actor-studio{position:fixed;inset:0;z-index:220;display:flex;flex-direction:column;background:#0e1116;color:#e8eaed;}
+.dshic-as-top{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid rgba(255,255,255,.08);}
+.dshic-as-title{font-size:15px;font-weight:700;letter-spacing:.05em;}
+.dshic-as-sub{margin-left:8px;font-size:12px;font-weight:400;color:rgba(232,234,237,.55);}
+.dshic-as-name{width:160px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:8px;color:#e8eaed;padding:6px 10px;font:inherit;font-size:12px;}
+.dshic-as-body{flex:1;min-height:0;display:flex;}
+.dshic-as-rail{width:76px;flex:none;display:flex;flex-direction:column;gap:4px;padding:10px 6px;border-right:1px solid rgba(255,255,255,.08);background:#10141a;}
+.dshic-as-rail-btn{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 2px;border:none;border-radius:10px;background:transparent;color:rgba(232,234,237,.55);font:inherit;font-size:10px;cursor:pointer;}
+.dshic-as-rail-btn.is-on{background:rgba(210,168,90,.16);color:#d2a85a;}
+.dshic-as-rail-btn:hover{color:#e8eaed;}
+.dshic-as-options{width:300px;flex:none;overflow:auto;padding:14px;border-right:1px solid rgba(255,255,255,.08);background:#11151b;}
+.dshic-as-group-title{font-size:11px;letter-spacing:.08em;color:rgba(232,234,237,.45);margin:12px 0 6px;}
+.dshic-as-group-title:first-child{margin-top:0;}
+.dshic-as-presets{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.dshic-as-preset{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:rgba(255,255,255,.03);color:#e8eaed;font:inherit;cursor:pointer;}
+.dshic-as-preset.is-on{border-color:#d2a85a;background:rgba(210,168,90,.12);}
+.dshic-as-preset-zh{font-size:12px;font-weight:600;}
+.dshic-as-preset-h{font-size:10px;color:rgba(232,234,237,.45);}
+.dshic-as-row{display:flex;align-items:center;gap:8px;font-size:12px;margin:6px 0;color:#cfd3d8;}
+.dshic-as-row input[type="range"]{flex:1;min-width:60px;accent-color:#d2a85a;}
+.dshic-as-row-label{width:64px;flex:none;color:rgba(232,234,237,.65);}
+.dshic-as-row-val{width:38px;text-align:right;color:rgba(232,234,237,.45);font-size:11px;}
+.dshic-as-swatches{display:flex;align-items:center;gap:6px;margin:6px 0;flex-wrap:wrap;}
+.dshic-as-swatch-label{width:64px;flex:none;font-size:12px;color:rgba(232,234,237,.65);}
+.dshic-as-swatch{width:24px;height:24px;border-radius:50%;border:2px solid rgba(255,255,255,.15);cursor:pointer;padding:0;}
+.dshic-as-swatch.is-on{border-color:#d2a85a;box-shadow:0 0 0 2px rgba(210,168,90,.35);}
+.dshic-as-item{display:flex;align-items:center;gap:8px;width:100%;padding:9px 10px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:rgba(255,255,255,.03);color:#e8eaed;font:inherit;font-size:12px;cursor:pointer;}
+.dshic-as-item.is-on{border-color:#d2a85a;background:rgba(210,168,90,.12);}
+.dshic-as-item-name{flex:1;text-align:left;}
+.dshic-as-check{color:#d2a85a;}
+.dshic-as-note{font-size:11px;line-height:1.5;color:rgba(232,234,237,.4);margin-top:6px;}
+.dshic-as-group{border-top:1px solid rgba(255,255,255,.06);padding-top:8px;margin-top:8px;}
+.dshic-as-face-row{display:flex;align-items:center;gap:8px;}
+.dshic-as-face-thumb{width:36px;height:36px;flex:none;border-radius:8px;object-fit:cover;background:rgba(255,255,255,.05);}
+.dshic-as-face-row .dshic-as-row{flex:1;margin:2px 0;}
+.dshic-as-look-row{display:flex;width:100%;padding:9px 10px;margin-bottom:4px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:rgba(255,255,255,.03);color:#e8eaed;font:inherit;font-size:12px;cursor:pointer;}
+.dshic-as-style-save{display:flex;gap:4px;margin-top:8px;}
+.dshic-as-style-save .dshic-input{flex:1;min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#e8eaed;}
+.dshic-as-stage{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 35%, #1c222b 0%, #0e1116 70%);}
+.dshic-as-stage .dshic-actor-preview-wrap{flex:1;min-height:0;}
+.dshic-as-stage-ctl{position:absolute;left:14px;bottom:12px;display:flex;gap:6px;}
+.dshic-as-detail{width:280px;flex:none;overflow:auto;padding:14px;border-left:1px solid rgba(255,255,255,.08);background:#11151b;}
+.dshic-as-detail-title{font-size:14px;font-weight:700;margin-bottom:4px;}
+.dshic-as-detail-desc{font-size:12px;line-height:1.6;color:rgba(232,234,237,.55);margin-bottom:8px;}
+.dshic-as-equipped{display:flex;flex-wrap:wrap;gap:4px;}
+.dshic-as-tag{padding:2px 8px;border-radius:999px;background:rgba(255,255,255,.06);font-size:11px;color:rgba(232,234,237,.7);}
+.dshic-as-bottom{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid rgba(255,255,255,.08);background:#10141a;}
+.dshic-as-looks{display:flex;gap:8px;overflow:auto;max-width:60%;}
+.dshic-as-look-card{display:flex;flex-direction:column;align-items:center;gap:2px;width:76px;flex:none;padding:4px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:rgba(255,255,255,.03);color:#cfd3d8;font:inherit;font-size:10px;cursor:pointer;}
+.dshic-as-look-card img{width:100%;height:88px;object-fit:cover;border-radius:5px;}
+.dshic-as-look-card.is-on{border-color:#d2a85a;}
+.dshic-as-msg{flex:1;min-width:80px;font-size:11px;color:rgba(232,234,237,.4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* AI 演员导入资产卡（0.22）：16:9 — 左 2/3（上主图 2/3 高 + 下三视图 1/3 高）/ 右 1/3（介绍 + 表情） */
 .dshic-actor-import{width:min(1180px,94vw);aspect-ratio:16/9;max-height:92vh;padding:0;display:flex;flex-direction:column;overflow:hidden;}
 .dshic-actor-import-body{flex:1;min-height:0;display:flex;}
@@ -21951,7 +22004,11 @@ const DIRECTOR_KEY_HELP = [
         h('div', { className: 'dshic-actor-preview-hint' }, T('actorRotateHint')),
       );
     }
-    /** 外观编辑器弹窗：真实角色 + 真 morph 滑杆 + 换色/发型 + 造型/参考帧。 */
+    /** 外观编辑器 —— 全屏游戏式角色创建页（0.22 重做）：左图标栏+选项列表 / 中大预览 / 右详情 / 底造型卡。 */
+    const ACTOR_SKIN_SWATCHES = ['#ffffff', '#f2d7c2', '#e6c096', '#c8956c', '#a9744f', '#7a4f35'];
+    const ACTOR_HAIR_SWATCHES = ['#ffffff', '#2b2118', '#4a3320', '#6b4a33', '#8d8d88', '#c9ccd2', '#7a3a2e', '#1a1a1a'];
+    const ACTOR_OUTFIT_SWATCHES = ['#ffffff', '#3a4a5a', '#1d1f24', '#5a5e66', '#6a7480', '#7a5230', '#2e3a4a', '#a83a2e'];
+    const ACTOR_BODY_PRESETS = [[1.55, '娇小'], [1.72, '标准'], [1.82, '高挑'], [1.92, '魁梧']];
     function ActorEditor({ subject, onClose }) {
       const initSpec = () => {
         const base = subject && subject.actor && subject.actor.spec ? actorRenderSpec(subject) : EMPTY_ACTOR_SPEC_CLIENT;
@@ -21966,21 +22023,46 @@ const DIRECTOR_KEY_HELP = [
       const [name, setName] = useState((subject && subject.name) || '');
       const [styleName, setStyleName] = useState('');
       const [msg, setMsg] = useState('');
+      const [cat, setCat] = useState('look');
       const [groups, setGroups] = useState([]);
+      const [lookThumbs, setLookThumbs] = useState({});
+      const [exprShots, setExprShots] = useState({});
       useEffect(() => {
         let alive = true;
         loadActorPack().then((pack) => { if (alive) setGroups(pack.kit.actorMorphGroups(pack.morphNames)); }).catch(() => {});
         return () => { alive = false; };
       }, []);
+      // 造型卡缩略图（基准 + 已保存造型）
+      useEffect(() => {
+        let alive = true;
+        (async () => {
+          try {
+            const base = actorRenderSpec(subject);
+            const out = { __base: await actorShot(base, 0.35, 160, 220) };
+            const styles = (subject && subject.actor && Array.isArray(subject.actor.styles)) ? subject.actor.styles : [];
+            for (const st of styles) out[st.id] = await actorShot(mergeActorOverride(base, st.specOverride), 0.35, 160, 220);
+            if (alive) setLookThumbs(out);
+          } catch { /* 缩略图失败不影响编辑 */ }
+        })();
+        return () => { alive = false; };
+      }, []);
+      // 表情分类的小脸预览（进入表情分类后渲染，缓存）
+      useEffect(() => {
+        if (cat !== 'face') return undefined;
+        let alive = true;
+        (async () => {
+          try {
+            const base = actorRenderSpec(draft);
+            const out = {};
+            for (const [morph] of ACTOR_IMPORT_EXPRESSIONS) {
+              out[morph] = await actorShot(Object.assign({}, base, { morphs: Object.assign({}, base.morphs || {}, { [morph]: 1 }) }), 0.05, 160, 160);
+            }
+            if (alive) setExprShots(out);
+          } catch { /* 忽略 */ }
+        })();
+        return () => { alive = false; };
+      }, [cat]);
       const patch = (fn) => setDraft((d) => { const n = JSON.parse(JSON.stringify(d)); fn(n); return n; });
-      const slider = (label, value, min, max, step, onChange) => h('label', { className: 'dshic-actor-slider' },
-        h('span', null, label),
-        h('input', { type: 'range', min, max, step, value: String(Number(value) || 0), onChange: (e) => onChange(Number(e.target.value)) }),
-        h('span', { className: 'dshic-actor-slider-val' }, Number(value || 0).toFixed(2)));
-      const color = (label, value, onChange) => h('div', { className: 'dshic-actor-swatches' },
-        h('span', null, label),
-        h('input', { type: 'color', className: 'dshic-actor-color', value: String(value || '#ffffff'), onChange: (e) => onChange(e.target.value) }));
-      const cat = (label, ...kids) => h('div', { className: 'dshic-actor-edit-cat' }, h('div', { className: 'dshic-field-label' }, label), ...kids);
       const subjectMeta = () => ({
         desc: (subject && subject.desc) || '', gender: (subject && subject.gender) || '',
         age: (subject && subject.age) || '', culture: (subject && subject.culture) || '',
@@ -22045,51 +22127,115 @@ const DIRECTOR_KEY_HELP = [
           } finally { try { r.dispose(); } catch { /* 忽略 */ } }
         } catch (e) { setMsg(String((e && e.message) || e)); }
       };
-      return h('div', { className: 'dshic-modal-overlay', onPointerDown: (e) => { if (e.target === e.currentTarget) onClose(); } },
-        h('div', { className: 'dshic-modal dshic-actor-editor', 'data-role': 'actor-editor' },
-          h('div', { className: 'dshic-actor-edit-left', 'data-role': 'actor-editor-left' },
-            cat(T('actorCatName'), h('input', { className: 'dshic-input', value: name, onChange: (e) => setName(e.target.value), placeholder: T('subjName') })),
-            cat(T('actorCatHeight2'), slider(T('actorCatHeight'), draft.height, 1.4, 2.0, 0.01, (v) => patch((n) => { n.height = v; }))),
-            cat(T('actorCatSkin'),
-              color(T('actorColorSkin'), draft.colors && draft.colors.skin, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.skin = v; })),
-              h('div', { className: 'dshic-hint' }, T('actorTintHint'))),
-            cat(T('actorCatHair2'),
-              h('label', { className: 'dshic-actor-slider' },
-                h('span', null, T('actorShowHair')),
-                h('input', { type: 'checkbox', checked: draft.showHair !== false, onChange: (e) => patch((n) => { n.showHair = e.target.checked; }) })),
-              color(T('actorHairColor'), draft.colors && draft.colors.hair, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.hair = v; }))),
-            cat(T('actorCatColors'),
-              color(T('actorColorTop'), draft.colors && draft.colors.top, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.top = v; })),
-              color(T('actorColorBottom'), draft.colors && draft.colors.bottom, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.bottom = v; })),
-              color(T('actorColorShoes'), draft.colors && draft.colors.shoes, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.shoes = v; }))),
-            groups.map((g) => h('div', { key: g.id, className: 'dshic-actor-edit-cat', 'data-role': 'actor-morph-group' },
-              h('div', { className: 'dshic-field-label' }, g.zh),
-              g.items.map((it) => slider(it.zh, draft.morphs && draft.morphs[it.name] || 0, 0, 1, 0.02,
-                (v) => patch((n) => { n.morphs = n.morphs || {}; n.morphs[it.name] = v; })))))
-              ,
-            cat(T('actorStyleSection'),
-              (subject && subject.actor && Array.isArray(subject.actor.styles) && subject.actor.styles.length)
-                ? h('div', { className: 'dshic-actor-style-list' },
-                    subject.actor.styles.map((st) => h('button', { key: st.id, type: 'button', className: 'dshic-mini is-ghost',
-                      'data-role': 'actor-style-chip',
-                      onClick: () => setDraft((d) => mergeActorOverride(d, st.specOverride)) }, st.name || st.id)))
-                : null,
-              h('div', { className: 'dshic-actor-style-save' },
-                h('input', { className: 'dshic-input', value: styleName, placeholder: T('actorStyleNamePh'), onChange: (e) => setStyleName(e.target.value) }),
-                h('button', { type: 'button', className: 'dshic-mini', 'data-role': 'actor-style-save', onClick: saveStyle }, T('actorSaveStyle')))),
-          ),
-          h('div', { className: 'dshic-actor-edit-mid' },
-            h(ActorPreview, { spec: draft, rotY, zoom, height: 520,
-              onRotate: (v) => setRotY(v), onZoom: (v) => setZoom(Math.max(0.55, Math.min(2.4, v))) }),
-            h('div', { className: 'dshic-actor-edit-midfoot' },
+      const styles = (subject && subject.actor && Array.isArray(subject.actor.styles)) ? subject.actor.styles : [];
+      const swatches = (label, current, palette, onPick) => h('div', { className: 'dshic-as-swatches' },
+        h('span', { className: 'dshic-as-swatch-label' }, label),
+        palette.map((c) => h('button', {
+          key: c, type: 'button', className: cls('dshic-as-swatch', current === c && 'is-on'), style: { background: c },
+          'data-role': 'actor-color-swatch', title: c, onClick: () => onPick(c),
+        })));
+      const sliderRow = (label, value, onChange) => h('label', { className: 'dshic-as-row' },
+        h('span', { className: 'dshic-as-row-label' }, label),
+        h('input', { type: 'range', min: 0, max: 1, step: 0.02, value: String(Number(value) || 0), onChange: (e) => onChange(Number(e.target.value)) }),
+        h('span', { className: 'dshic-as-row-val' }, Number(value || 0).toFixed(2)));
+      const cats = [
+        ['look', '外观', 'users'], ['hair', '发型', 'spark'], ['outfit', '服装', 'image'],
+        ['face', '表情', 'text'], ['looks', '造型', 'folder'],
+      ];
+      const renderCat = () => {
+        if (cat === 'look') return h('div', { 'data-role': 'actor-options-look' },
+          h('div', { className: 'dshic-as-group-title' }, '体型预设'),
+          h('div', { className: 'dshic-as-presets' }, ACTOR_BODY_PRESETS.map(([h2, zh]) => h('button', {
+            key: zh, type: 'button', className: cls('dshic-as-preset', Math.abs(Number(draft.height) - h2) < 0.02 && 'is-on'),
+            onClick: () => patch((n) => { n.height = h2; }),
+          }, h('span', { className: 'dshic-as-preset-zh' }, zh), h('span', { className: 'dshic-as-preset-h' }, h2.toFixed(2) + 'm')))),
+          h('div', { className: 'dshic-as-group-title' }, T('actorCatHeight')),
+          h('label', { className: 'dshic-as-row' },
+            h('span', { className: 'dshic-as-row-label' }, T('actorCatHeight')),
+            h('input', { type: 'range', min: 1.4, max: 2.0, step: 0.01, value: String(Number(draft.height) || 1.78), onChange: (e) => patch((n) => { n.height = Number(e.target.value); }) }),
+            h('span', { className: 'dshic-as-row-val' }, (Number(draft.height) || 1.78).toFixed(2))),
+          h('div', { className: 'dshic-as-group-title' }, T('actorCatSkin')),
+          swatches(T('actorColorSkin'), draft.colors && draft.colors.skin, ACTOR_SKIN_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.skin = v; })),
+          h('div', { className: 'dshic-as-note' }, T('actorTintHint')));
+        if (cat === 'hair') return h('div', { 'data-role': 'actor-options-hair' },
+          h('div', { className: 'dshic-as-group-title' }, T('actorCatHair2')),
+          h('button', { type: 'button', className: cls('dshic-as-item', draft.showHair !== false && 'is-on'), onClick: () => patch((n) => { n.showHair = !(n.showHair !== false); }) },
+            h('span', { className: 'dshic-as-item-name' }, T('actorShowHair')),
+            draft.showHair !== false ? h('span', { className: 'dshic-as-check' }, '✓') : null),
+          h('div', { className: 'dshic-as-group-title' }, T('actorHairColor')),
+          swatches('', draft.colors && draft.colors.hair, ACTOR_HAIR_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.hair = v; })));
+        if (cat === 'outfit') return h('div', { 'data-role': 'actor-options-outfit' },
+          swatches(T('actorColorTop'), draft.colors && draft.colors.top, ACTOR_OUTFIT_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.top = v; })),
+          swatches(T('actorColorBottom'), draft.colors && draft.colors.bottom, ACTOR_OUTFIT_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.bottom = v; })),
+          swatches(T('actorColorShoes'), draft.colors && draft.colors.shoes, ACTOR_OUTFIT_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.shoes = v; })));
+        if (cat === 'face') return h('div', { 'data-role': 'actor-options-face' },
+          groups.map((g) => h('div', { key: g.id, className: 'dshic-as-group', 'data-role': 'actor-morph-group' },
+            h('div', { className: 'dshic-as-group-title' }, g.zh),
+            g.items.map((it) => h('div', { key: it.name, className: 'dshic-as-face-row', 'data-role': 'actor-morph-row' },
+              exprShots[it.name] ? h('img', { className: 'dshic-as-face-thumb', src: exprShots[it.name], alt: '' }) : h('span', { className: 'dshic-as-face-thumb' }),
+              sliderRow(it.zh, (draft.morphs && draft.morphs[it.name]) || 0, (v) => patch((n) => { n.morphs = n.morphs || {}; n.morphs[it.name] = v; })))))));
+        return h('div', { 'data-role': 'actor-options-looks' },
+          styles.length
+            ? styles.map((st) => h('button', { key: st.id, type: 'button', className: 'dshic-as-look-row', onClick: () => setDraft((d) => mergeActorOverride(d, st.specOverride)) },
+                h('span', { className: 'dshic-as-item-name' }, st.name || st.id)))
+            : h('div', { className: 'dshic-as-note' }, '还没有造型：调整后点下方「另存为造型」'),
+          h('div', { className: 'dshic-as-style-save' },
+            h('input', { className: 'dshic-input', value: styleName, placeholder: T('actorStyleNamePh'), onChange: (e) => setStyleName(e.target.value) }),
+            h('button', { type: 'button', className: 'dshic-mini', 'data-role': 'actor-style-save', onClick: saveStyle }, T('actorSaveStyle'))));
+      };
+      const detail = () => {
+        const zh = {
+          look: ['外观', '调整身高、体型与肤色。白色 = 保留贴图原色。'],
+          hair: ['发型', '显示/隐藏头发并调整发色。'],
+          outfit: ['服装', '上装/下装/鞋按乘色调整：白色保留贴图原色。'],
+          face: ['表情', '真 morph 滑杆：表情、口型、眉毛、眼睛、下颌。'],
+          looks: ['造型', '把当前外观另存为造型，换装拍不同剧。'],
+        }[cat] || ['', ''];
+        const eq = [];
+        eq.push('身高 ' + (Number(draft.height) || 1.78).toFixed(2) + 'm');
+        if (draft.showHair === false) eq.push('发型隐藏');
+        const active = Object.keys(draft.morphs || {}).filter((k) => Number(draft.morphs[k]) > 0);
+        if (active.length) eq.push('表情 ' + active.slice(0, 3).join('/') + (active.length > 3 ? '…' : ''));
+        return h('div', null,
+          h('div', { className: 'dshic-as-detail-title' }, zh[0]),
+          h('div', { className: 'dshic-as-detail-desc' }, zh[1]),
+          h('div', { className: 'dshic-as-group-title' }, '已装备'),
+          h('div', { className: 'dshic-as-equipped' }, eq.map((x) => h('span', { key: x, className: 'dshic-as-tag' }, x))),
+          h('div', { className: 'dshic-as-group-title' }, '造型'),
+          h('div', { className: 'dshic-as-equipped' }, h('span', { className: 'dshic-as-tag' }, styles.length + ' 套')));
+      };
+      return h('div', { className: 'dshic-actor-studio', 'data-role': 'actor-studio' },
+        h('div', { className: 'dshic-as-top' },
+          h('div', { className: 'dshic-as-title' }, '角色创建', h('span', { className: 'dshic-as-sub' }, name || (subject && subject.name) || '')),
+          h('input', { className: 'dshic-as-name', value: name, placeholder: T('subjName'), onChange: (e) => setName(e.target.value) }),
+          h('div', { className: 'dshic-flex' }),
+          h('button', { type: 'button', className: 'dshic-mini', 'data-role': 'actor-export-frames', onClick: exportFrames }, T('actorExportFrames')),
+          h('button', { type: 'button', className: 'dshic-btn dshic-btn-outline', onClick: onClose }, T('batchClose'))),
+        h('div', { className: 'dshic-as-body' },
+          h('div', { className: 'dshic-as-rail', 'data-role': 'actor-studio-rail' },
+            cats.map(([id, zh, icon]) => h('button', {
+              key: id, type: 'button', className: cls('dshic-as-rail-btn', cat === id && 'is-on'), 'data-action': 'actor-cat-' + id,
+              title: zh, onClick: () => setCat(id),
+            }, Ic(icon, 16), h('span', null, zh)))),
+          h('div', { className: 'dshic-as-options', 'data-role': 'actor-studio-options' }, renderCat()),
+          h('div', { className: 'dshic-as-stage' },
+            h(ActorPreview, { spec: draft, rotY, zoom, height: 560, onRotate: (v) => setRotY(v), onZoom: (v) => setZoom(Math.max(0.55, Math.min(2.4, v))) }),
+            h('div', { className: 'dshic-as-stage-ctl' },
               h('button', { type: 'button', className: 'dshic-mini', onClick: () => setRotY((r) => r + Math.PI / 2) }, '⟳ 90°'),
-              h('button', { type: 'button', className: 'dshic-mini', onClick: () => { setZoom(1); setRotY(0.55); } }, T('actorReset')),
-              h('button', { type: 'button', className: 'dshic-mini', 'data-role': 'actor-export-frames', onClick: exportFrames }, T('actorExportFrames')))),
-          h('div', { className: 'dshic-actor-edit-foot' },
-            h('span', { className: 'dshic-actor-edit-msg', 'data-role': 'actor-editor-msg' }, msg || T('actorEditorHint')),
-            h('button', { type: 'button', className: 'dshic-btn dshic-btn-outline', onClick: onClose }, T('batchClose')),
-            h('button', { type: 'button', className: 'dshic-btn dshic-primary', 'data-role': 'actor-editor-save', onClick: saveActor }, T('actorSaveAs'))),
-        ),
+              h('button', { type: 'button', className: 'dshic-mini', onClick: () => { setZoom(1); setRotY(0.55); } }, T('actorReset')))),
+          h('div', { className: 'dshic-as-detail', 'data-role': 'actor-studio-detail' }, detail())),
+        h('div', { className: 'dshic-as-bottom' },
+          h('button', { type: 'button', className: 'dshic-mini', onClick: () => setDraft(initSpec()) }, '重置外观'),
+          h('div', { className: 'dshic-as-looks', 'data-role': 'actor-studio-looks' },
+            h('button', { type: 'button', className: cls('dshic-as-look-card', styles.length === 0 && 'is-on'), 'data-role': 'actor-look-card', onClick: () => setDraft(initSpec()) },
+              lookThumbs.__base ? h('img', { src: lookThumbs.__base, alt: '' }) : null,
+              h('span', null, T('subjStyleBase'))),
+            styles.map((st) => h('button', { key: st.id, type: 'button', className: 'dshic-as-look-card', 'data-role': 'actor-look-card', onClick: () => setDraft((d) => mergeActorOverride(d, st.specOverride)) },
+              lookThumbs[st.id] ? h('img', { src: lookThumbs[st.id], alt: '' }) : null,
+              h('span', null, st.name || st.id)))),
+          h('span', { className: 'dshic-as-msg', 'data-role': 'actor-editor-msg' }, msg || T('actorEditorHint')),
+          h('button', { type: 'button', className: 'dshic-btn dshic-btn-outline', onClick: onClose }, T('batchClose')),
+          h('button', { type: 'button', className: 'dshic-btn dshic-primary', 'data-role': 'actor-editor-save', onClick: saveActor }, T('actorSaveAs'))),
       );
     }
 

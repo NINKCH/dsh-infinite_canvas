@@ -219,7 +219,12 @@ ok(src.includes("'subjStyleAdd'") && src.includes("'subjStyleDel'") && src.inclu
 
 // ---- 7) 外观编辑器（0.22）：实时预览/换装/捏脸/造型 diff/参考帧 + 柱子修复 ----
 {
-  ok(/data-role': 'actor-editor'/.test(src), '缺外观编辑器（data-role actor-editor）');
+  ok(/data-role': 'actor-studio'/.test(src), '缺全屏角色创建页（data-role actor-studio）');
+  ok(/data-role': 'actor-studio-rail'/.test(src) && /'data-action': 'actor-cat-' \+ id/.test(src) && /'look', '外观'/.test(src) && /'looks', '造型'/.test(src), '缺左侧图标栏（5 分类）');
+  ok(/data-role': 'actor-studio-options'/.test(src) && /data-role': 'actor-studio-detail'/.test(src), '缺选项列表/右侧详情栏');
+  ok(/data-role': 'actor-studio-looks'/.test(src) && /data-role': 'actor-look-card'/.test(src), '缺底部造型卡');
+  { const seg = src.slice(src.indexOf('function ActorEditor('), src.indexOf('function ActorImportDialog(')); ok(seg.length > 1000 && !/type: 'color'/.test(seg), '创建页不应再使用原生取色器（应为色板 swatch）'); }
+  ok(/dshic-actor-studio\{position:fixed;inset:0/.test(src), '创建页不是全屏层（position:fixed;inset:0）');
   ok(/function ActorPreview\(/.test(src) && /createActorRenderer\(cv/.test(src), '缺实时 3D 预览组件（ActorKit 渲染器）');
   ok(/'data-role': 'actor-edit'/.test(src), '演员卡缺「调造型」入口');
   ok(/'data-role': 'actor-export-frames'/.test(src) && /readPixels/.test(src), '缺参考帧导出（readPixels 渲染）');
