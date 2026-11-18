@@ -109,6 +109,7 @@ const SUITE = [
   { name: 'test-render-pixels.mjs', desc: '像素级渲染验证（无头浏览器）：真阴影/墙面阴影/路径隔离/PBR粗糙度/色调映射/白模环境' },
   { name: 'test-video-record.mjs', desc: '视频导出端到端：真实 MediaRecorder 产出合法 webm + 画面非黑屏（无浏览器则 SKIP）' },
   { name: 'test-stage-spec.mjs', desc: 'AI 场景规格：spec→scene→spec 往返/分镜解析/路径转向/容错/循环动作/Host 工具与客户端接线' },
+  { name: 'test-director-spec-ops.mjs', desc: '3D-BOX 差分编辑：原子操作 / 路径守卫 / 整批回滚 / 结构校验 / 摘要 / Host 双模式接线' },
   { name: 'test-3dbox-presets.mjs', desc: '3D-BOX 预设：9 场景 / 6 风格 / 16+ 运镜 / 组合搭景 / 纯函数 / Host+客户端接线' },
   { name: 'test-audio-node.mjs', desc: '音频节点/音轨：audio 端口 / AudioNodeBody / finalcut 音轨 / BGM 混音 / Host 一致' },
   { name: 'test-batch-console.mjs', desc: '批量执行台：选区/整组预检 / 并发队列 / 停止 / 失败隔离 / 组动作' },

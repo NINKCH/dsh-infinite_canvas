@@ -19143,7 +19143,7 @@ const DIRECTOR_KEY_HELP = [
           setScene(built);
           markDirty();
           bumpView();
-          setMsg({ kind: 'ok', text: T('boxEdited') });
+          setMsg({ kind: 'ok', text: T('boxEdited') + (r.mode === 'patch' && r.applied ? ' · ' + r.applied + (effLang() === 'en' ? ' edits' : ' 处修改') : '') });
         }).catch((e) => {
           setMsg({ kind: 'err', text: T('boxFailed') + hostRpcErrText(e, '') });
         }).finally(() => setBoxBusy(false));

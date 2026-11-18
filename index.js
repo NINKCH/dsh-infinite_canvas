@@ -21,6 +21,7 @@ import { createProduction, PRODUCTION_STAGES, PRODUCTION_STAGE_ZH } from './prod
 import { planShotSegments } from './shot-segments.js';
 import { validateActorSpec, normalizeActorSpec, describeActorSpec, sanitizeStyleOverride, ACTOR_PRESET_IDS, HAIR_IDS, TOP_IDS, BOTTOM_IDS, DRESS_IDS, SHOES_IDS } from './actor-spec.js';
 import { buildActorStage, createSceneScriptApi } from './assets/director/engine.js';
+import { applySpecOperations, specSummary } from './assets/director/spec-ops.js';
 
 /** 制作阶段机与流程闸门（0.20.0）：deps 全是本模块的函数声明（已提升，运行时才调用）。 */
 const PROD = createProduction({
@@ -4230,6 +4231,22 @@ export function apply(ctx) {
       }
       throw lastErr || new Error('AI 搭景失败');
     }
+    /** 3D-BOX 差分改景：模型只输出原子操作，本地批量应用 + 校验；失败带错误重试，最后才退回整份 spec。 */
+    const DIRECTOR_PATCH_SYSTEM = [
+      'You are a 3D previs scene editor. Edit the CURRENT SPEC with atomic operations instead of rewriting it.',
+      'Return ONLY one JSON object: {"operations":[ ... ]}. No prose, no markdown fences.',
+      'Operation shape: { "section": string, "index"?: integer, "name"?: string, "path": array, "op": "add"|"replace"|"remove", "value"?: any }',
+      'Allowed sections: title, duration, env, style, models, characters, props, cameras, shots, shot, lights, fog, dof.',
+      'Array sections (models/characters/props/cameras/shots/lights): pick an item with "index" (0-based) or "name" (character/camera name or assetId). Append with { "section":"props", "path":["-"], "op":"add", "value":{...} }.',
+      'Object sections (env/style/shot/fog/dof): "path" is a field path inside that section, e.g. { "section":"env", "path":["preset"], "op":"replace", "value":"night" }.',
+      'Nested arrays: path ["keys","-"] appends a keyframe, path ["keys",0,"t"] replaces a time. replace/remove must hit an existing path; add must not overwrite.',
+      'The result must keep at least one camera and one shot. duration is 0.5–300 seconds. Shots must stay inside 0..duration.',
+      'Change only what the instruction asks; preserve every other object and field. Never return a full spec.',
+      'Camera: { name, pos:[x,y,z], target:[x,y,z], fov, keys?[] }. Shot: { camera, start, end }.',
+      'Character: { name, pos:[x,y,z], rotY, pose, color, path?, keys?, poseAnim? }. Prop: { name, preset, pos, scale, color } or parts/array/mirror/scatter/attach.',
+      'Valid pose ids: none, stand, arms_up, punch, kick, flip, fly, crouch, fight, walk, run, jump, hit, fall, walk_a, walk_b, run_a, run_b.',
+      'If the instruction cannot be expressed with operations, return {"operations":[]}.',
+    ].join('\n');
     async function editDirectorSpec(currentSpec, instruction, opts) {
       const text = String(instruction || '').trim();
       if (!text) throw new Error('需要 instruction');
@@ -4238,8 +4255,57 @@ export function apply(ctx) {
       if (!eng || typeof eng.buildStageFromSpec !== 'function') throw new Error('引擎未就绪');
       const catalogMap = new Map(loadDirectorCatalog().map((m) => [String(m.id), m]));
       const call = (opts && typeof opts.llm === 'function') ? opts.llm : roomLlm;
-      const baseUser = 'CURRENT SPEC JSON:\n' + JSON.stringify(currentSpec) + '\n\nINSTRUCTION:\n' + text;
+
+      const accept = (next) => {
+        sanitizeDirectorModels(next, catalogMap);
+        normalizeDirectorParts(next);
+        const built = eng.buildStageFromSpec(next);
+        if (!built || !Array.isArray(built.cameras) || !built.cameras.length || !Array.isArray(built.shots) || !built.shots.length) {
+          throw new Error('返回的规格缺机位/分镜，无法构建');
+        }
+        return built;
+      };
+      const fullSpecOf = (parsed) => ((parsed && parsed.spec && typeof parsed.spec === 'object') ? parsed.spec : parsed);
+
+      const summary = specSummary(currentSpec);
       let lastErr = null;
+      // ① 差分协议：两轮；模型若直接给整份 spec 则当场接受，不浪费重试。
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const parts = [
+          'CURRENT SPEC SUMMARY:\n' + JSON.stringify(summary),
+          'CURRENT SPEC JSON:\n' + JSON.stringify(currentSpec),
+          'INSTRUCTION:\n' + text,
+        ];
+        if (attempt > 0) parts.push('【修正】上一轮操作不可用：' + String((lastErr && lastErr.message) || lastErr) + '\n只输出修正后的 {"operations":[...]} JSON。');
+        const raw = await call({ system: DIRECTOR_PATCH_SYSTEM, user: parts.join('\n\n') });
+        const parsed = roomJson(raw);
+        if (!parsed || typeof parsed !== 'object') { lastErr = new Error('模型没有返回可解析的 JSON'); continue; }
+        if (Array.isArray(parsed.operations)) {
+          if (!parsed.operations.length) { lastErr = new Error('模型认为该指令无法用差分操作表达'); continue; }
+          try {
+            const applied = applySpecOperations(currentSpec, parsed.operations);
+            const next = applied.spec;
+            const built = accept(next);
+            return { ok: true, spec: next, built, mode: 'patch', applied: applied.applied };
+          } catch (e) {
+            lastErr = e;
+            continue;
+          }
+        }
+        // 容错：模型无视协议直接返回整份 spec
+        if (parsed.spec || Array.isArray(parsed.characters) || Array.isArray(parsed.cameras)) {
+          try {
+            const next = fullSpecOf(parsed);
+            const built = accept(next);
+            return { ok: true, spec: next, built, mode: 'full' };
+          } catch (e) { lastErr = e; }
+        } else {
+          lastErr = new Error('模型没有返回 operations');
+        }
+      }
+
+      // ② 兜底：整份 spec 协议（旧行为，两轮）
+      const baseUser = 'CURRENT SPEC JSON:\n' + JSON.stringify(currentSpec) + '\n\nINSTRUCTION:\n' + text;
       for (let attempt = 0; attempt < 2; attempt++) {
         const user = attempt === 0
           ? baseUser
@@ -5094,7 +5160,7 @@ export function apply(ctx) {
           const edited = await editDirectorSpec(cur.spec, instruction);
           const saved = await methods.directorStageSave({ projectId, stageId, spec: edited.spec });
           if (!saved || !saved.ok) return { ok: false, error: (saved && saved.error) || '保存失败' };
-          return { ok: true, projectId, stageId: stageId || null, spec: edited.spec, savedAt: saved.savedAt || Date.now() };
+          return { ok: true, projectId, stageId: stageId || null, spec: edited.spec, mode: edited.mode || 'full', applied: edited.applied || 0, savedAt: saved.savedAt || Date.now() };
         } catch (e) {
           return { ok: false, error: String((e && e.message) || e) };
         }
