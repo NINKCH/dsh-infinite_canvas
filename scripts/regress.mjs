@@ -113,6 +113,7 @@ const SUITE = [
   { name: 'test-director-scene-store.mjs', desc: '3D-BOX 场景存储：项目落盘 / 覆盖 / 无 stage 兼容 / 结构守卫 / 路径安全 / 损坏容错 / 客户端三方取最新' },
   { name: 'test-director-shot-cards.mjs', desc: '3D-BOX 分镜卡：重排保时长 / 连续不重叠 / 非法输入 / 16:9 缩略图 / 拖拽与点击接线' },
   { name: 'test-director-spec-read.mjs', desc: '3D-BOX 差分读取：局部读 / schema / 失败隔离 / 12 项与 20KB 上限 / 只读 / 读取-编辑循环接线' },
+  { name: 'test-director-save-status.mjs', desc: '3D-BOX 保存状态/关键帧卡：三态状态 / 中英文案 / 当前机位 12 张 / 时间跳转 / 主题样式' },
   { name: 'test-3dbox-presets.mjs', desc: '3D-BOX 预设：9 场景 / 6 风格 / 16+ 运镜 / 组合搭景 / 纯函数 / Host+客户端接线' },
   { name: 'test-audio-node.mjs', desc: '音频节点/音轨：audio 端口 / AudioNodeBody / finalcut 音轨 / BGM 混音 / Host 一致' },
   { name: 'test-batch-console.mjs', desc: '批量执行台：选区/整组预检 / 并发队列 / 停止 / 失败隔离 / 组动作' },

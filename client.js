@@ -668,6 +668,9 @@ function revealCanvasInRight() {
       'directorShotFail': '截图编码失败',
       'dirSaved': '已保存',
       'dirUnsaved': '未保存',
+      'dirSaving': '保存中…',
+      'dirSaveFailed': '保存失败',
+      'dirCamKeys': '机位关键帧',
       'dirOpenBadFile': '文件格式不对（需要导演工作区 .json）',
       'dirLoading': '加载中…',
       'dirDropped': '已贴到地面',
@@ -706,6 +709,9 @@ function revealCanvasInRight() {
       'dirAction': '动作',
       'dirPose': '姿势',
       'dirSaved': '已保存',
+      'dirSaving': '保存中…',
+      'dirSaveFailed': '保存失败',
+      'dirCamKeys': '机位关键帧',
       'dirTabActors': '角色',
       'dirTabGeom': '几何体',
       'dirTabBuild': '建筑',
@@ -2035,6 +2041,9 @@ function revealCanvasInRight() {
       'dirUndoFailed': 'Undo failed: corrupt snapshot',
       'dirSaved': 'Saved',
       'dirUnsaved': 'Unsaved',
+      'dirSaving': 'Saving…',
+      'dirSaveFailed': 'Save failed',
+      'dirCamKeys': 'Camera keys',
       'dirOpenBadFile': 'Bad file (need director workspace .json)',
       'dirLoading': 'Loading…',
       'dirDropped': 'Dropped to floor',
@@ -2073,6 +2082,9 @@ function revealCanvasInRight() {
       'dirAction': 'Action',
       'dirPose': 'Pose',
       'dirSaved': 'Saved',
+      'dirSaving': 'Saving…',
+      'dirSaveFailed': 'Save failed',
+      'dirCamKeys': 'Camera keys',
       'dirTabActors': 'Actors',
       'dirTabGeom': 'Shapes',
       'dirTabBuild': 'Buildings',
@@ -3587,6 +3599,13 @@ body[data-ds-dark-theme] .dshic-studio-modal{border-color:var(--dsw-alias-border
 .dshic-dir-shotno{position:absolute;left:4px;top:3px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.55);color:#fff;font-size:10px;line-height:15px;}
 .dshic-dir-shotmeta{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:3px 2px 1px;font-size:10px;color:var(--dsw-alias-label-secondary);}
 .dshic-dir-shotcam{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.dshic-dir-camkeys{display:flex;align-items:center;gap:6px;padding:4px 12px 6px;overflow-x:auto;}
+.dshic-dir-camkeys-label{flex:none;font-size:10px;color:var(--dsw-alias-label-tertiary);}
+.dshic-dir-camkey-card{flex:none;display:flex;align-items:center;gap:4px;padding:2px 5px 2px 2px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:10px;}
+.dshic-dir-camkey-card:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary);}
+.dshic-dir-camkey-thumb{width:58px;aspect-ratio:16/9;border-radius:4px;overflow:hidden;background:var(--dsw-alias-bg-layer-1);display:flex;align-items:center;justify-content:center;font-size:10px;}
+.dshic-dir-camkey-thumb img{width:100%;height:100%;object-fit:cover;display:block;}
+.dshic-dir-camkey-t{font-variant-numeric:tabular-nums;}
 .dshic-dir-tracklabel.is-on{color:var(--dsw-alias-brand-primary);font-weight:600;}
 .dshic-dir-track{height:26px;display:flex;align-items:center;gap:8px;padding:0 12px;border-top:1px solid var(--dsw-alias-border-l1);}
 .dshic-dir-tracklabel{flex:none;width:88px;font-size:11px;color:var(--dsw-alias-label-secondary);}
@@ -19000,6 +19019,8 @@ const DIRECTOR_KEY_HELP = [
     const [boxBusy, setBoxBusy] = useState(false);
     const [charPick, setCharPick] = useState('');
     const [shotThumbs, setShotThumbs] = useState({});   // 分镜卡缩略图（按索引缓存）
+    const [camKeyThumbs, setCamKeyThumbs] = useState({}); // 机位关键帧缩略图（cameraId:t）
+    const [sceneSync, setSceneSync] = useState('');      // '' | 'saving' | 'saved' | 'error'（项目落盘状态）
     const shotDragRef = useRef(-1);                      // 拖拽中的分镜索引
     const shotThumbGlRef = useRef(null);                // 16:9 分镜缩略图渲染器（复用一个 GL 上下文）
       const [boxSel, setBoxSel] = useState(null);   // 框选矩形 {x0,y0,x1,y1}
@@ -19785,6 +19806,19 @@ const DIRECTOR_KEY_HELP = [
                 h('span', { className: 'dshic-dir-shotcam' }, String((camera && camera.name) || s2.cameraId || '—')),
                 h('span', null, (end - start).toFixed(1) + 's')));
           })),
+        activeCamKeys.length ? h('div', { className: 'dshic-dir-camkeys', 'data-role': 'dir-cam-keys' },
+          h('span', { className: 'dshic-dir-camkeys-label' }, T('dirCamKeys')),
+          activeCamKeys.map((k, ki) => {
+            const t = Math.max(0, Number(k.t) || 0);
+            const thumb = camKeyThumbs[activeCam.id + ':' + t.toFixed(3)];
+            return h('button', {
+              key: ki, type: 'button', className: 'dshic-dir-camkey-card',
+              title: T('dirCamKeys') + ' ' + t.toFixed(2) + 's',
+              onClick: (e2) => { e2.stopPropagation(); S.directorCamFollow = true; setPlayT(t); bumpView(); },
+            },
+              h('span', { className: 'dshic-dir-camkey-thumb' }, thumb ? h('img', { src: thumb, alt: '', draggable: false }) : '◈'),
+              h('span', { className: 'dshic-dir-camkey-t' }, t.toFixed(2) + 's'));
+          })) : null,
         h('div', { className: 'dshic-dir-ruler', style: { width: timelineWidth + 'px' }, onPointerDown: seekFrom },
           Array.from({ length: Math.floor(durS) + 1 }).map((_, i) =>
             h('span', { key: i, className: 'dshic-dir-ruler-tick', style: { left: (i / durS) * 100 + '%' } }, i + 's')),
@@ -20772,7 +20806,7 @@ const DIRECTOR_KEY_HELP = [
                 onClick: () => update((st) => { st.directorOpen = false; st.boxHomeOpen = true; st.directorSel = null; }),
               }, '← ' + T('boxHomeTitle')),
               h('span', { className: 'dshic-dir-title', title: T('boxSubtitle') }, T('boxTitle')),
-              h('span', { className: 'dshic-dir-saved' }, dirtyState ? T('dirUnsaved') : T('dirSaved'))),
+              h('span', { className: 'dshic-dir-saved' }, sceneSync === 'saving' ? T('dirSaving') : sceneSync === 'error' ? T('dirSaveFailed') : dirtyState ? T('dirUnsaved') : T('dirSaved'))),
             h('div', { className: 'dshic-dir-top-c' },
               h('div', { className: 'dshic-dir-seg' },
                 h('button', { type: 'button', className: cls('dshic-dir-segbtn', previzMode === 'static' && 'is-on'), 'data-action': 'dir-static', onClick: () => { setMode('static'); } }, T('dirStaticPreviz')),
