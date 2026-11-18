@@ -224,7 +224,9 @@ ok(src.includes("'subjStyleAdd'") && src.includes("'subjStyleDel'") && src.inclu
   ok(/data-role': 'actor-studio-options'/.test(src) && /data-role': 'actor-studio-detail'/.test(src), '缺选项列表/右侧详情栏');
   ok(/data-role': 'actor-studio-looks'/.test(src) && /data-role': 'actor-look-card'/.test(src), '缺底部造型卡');
   { const seg = src.slice(src.indexOf('function ActorEditor('), src.indexOf('function ActorImportDialog(')); ok(seg.length > 1000 && !/type: 'color'/.test(seg), '创建页不应再使用原生取色器（应为色板 swatch）'); }
-  ok(/dshic-actor-studio\{position:fixed;inset:0/.test(src), '创建页不是全屏层（position:fixed;inset:0）');
+  ok(/dshic-actor-studio\{position:fixed;top:var\(--dshic-host-top,40px\)/.test(src), '创建页应让出宿主顶栏（top: var(--dshic-host-top,40px)）');
+  ok(!/dshic-actor-studio\{[^}]*inset:0/.test(src), '创建页不应再铺满整个视口（inset:0）');
+  ok(/dshic-actor-import\{[^}]*max-height:calc\(100vh - var\(--dshic-host-top,40px\) - 24px\)/.test(src), '导入卡高度应扣掉宿主顶栏');
   // 主题跟随（Batch A）：演员两页不得硬编码深色/金色；色板、按钮、卡片统一 token 与焦点态
   {
     const a = src.indexOf('/* AI 演员角色创建页');

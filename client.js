@@ -3834,8 +3834,8 @@ body[data-ds-dark-theme] .dshic-inline-input{border-color:var(--dsw-alias-border
 .dshic-audio-title{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-primary);}
 .dshic-audio-ctl{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dsw-alias-label-secondary);}
 .dshic-audio-ctl input[type="range"]{flex:1;min-width:40px;}
-/* AI 演员角色创建页（0.22）：全屏游戏式 —— 左图标栏+选项列表 / 中预览 / 右详情 / 底造型卡（跟随宿主主题） */
-.dshic-actor-studio{position:fixed;inset:0;z-index:220;display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);}
+/* AI 演员角色创建页（0.22）：全屏游戏式 —— 让出宿主顶栏，四周留边；左图标栏+选项列表 / 中预览 / 右详情 / 底造型卡（跟随宿主主题） */
+.dshic-actor-studio{position:fixed;top:var(--dshic-host-top,40px);left:8px;right:8px;bottom:8px;z-index:220;display:flex;flex-direction:column;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 18px 48px rgba(0,0,0,.22);overflow:hidden;}
 .dshic-actor-studio button{font:inherit;cursor:pointer;transition:background-color .12s,border-color .12s,color .12s,transform .12s,box-shadow .12s;}
 .dshic-actor-studio button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;}
 .dshic-as-top{display:flex;align-items:center;gap:10px;padding:12px 18px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);}
@@ -3897,7 +3897,7 @@ body[data-ds-dark-theme] .dshic-inline-input{border-color:var(--dsw-alias-border
 .dshic-as-look-card.is-on{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 40%,transparent);}
 .dshic-as-msg{flex:1;min-width:80px;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* AI 演员导入资产卡（0.22）：16:9 — 左 2/3（上主图 2/3 高 + 下三视图 1/3 高）/ 右 1/3（介绍 + 表情）（跟随宿主主题） */
-.dshic-actor-import{width:min(1180px,94vw);aspect-ratio:16/9;max-height:92vh;padding:0;display:flex;flex-direction:column;overflow:hidden;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);}
+.dshic-actor-import{width:min(1180px,94vw);aspect-ratio:16/9;max-height:calc(100vh - var(--dshic-host-top,40px) - 24px);padding:0;display:flex;flex-direction:column;overflow:hidden;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);}
 .dshic-actor-import button{font:inherit;cursor:pointer;transition:background-color .12s,border-color .12s,color .12s,box-shadow .12s;}
 .dshic-actor-import button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px;}
 .dshic-actor-import-body{flex:1;min-height:0;display:flex;}
@@ -3923,7 +3923,7 @@ body[data-ds-dark-theme] .dshic-inline-input{border-color:var(--dsw-alias-border
 .dshic-actor-import-looks,.dshic-actor-import-styles{display:flex;gap:4px;align-items:center;}
 .dshic-actor-import-msg{flex:1;min-width:80px;font-size:11px;color:var(--dsw-alias-label-tertiary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 /* AI 演员外观编辑器（0.22）：左分类 / 中实时 3D / 底部动作 */
-.dshic-actor-editor{display:flex;flex-direction:row;width:min(1080px,94vw);height:min(720px,90vh);padding:0;overflow:hidden;}
+.dshic-actor-editor{display:flex;flex-direction:row;width:min(1080px,94vw);height:min(720px,calc(100vh - var(--dshic-host-top,40px) - 24px));padding:0;overflow:hidden;}
 .dshic-actor-edit-left{width:300px;flex:none;overflow:auto;padding:10px 12px;border-right:1px solid var(--dsw-alias-border-l1);}
 .dshic-actor-edit-mid{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;background:var(--dsw-alias-bg-layer-2);}
 .dshic-actor-preview-wrap{position:relative;flex:1;min-height:0;}
