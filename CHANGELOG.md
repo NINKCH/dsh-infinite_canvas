@@ -224,6 +224,22 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   gained a hover lift and inset ring, and the creator stage gradient is derived
   from theme layers instead of fixed dark hex values.
 
+- **3D-BOX shows where the scene is saved and previews camera keys.** The
+  editor header now reports "Saving… / Save failed / Saved" from the project
+  autosave (not just the local dirty flag), and the timeline adds a row of
+  camera-key cards for the active camera: each card renders a 16:9 thumbnail at
+  that key's time, sorted by time and capped at 12, and clicking one seeks the
+  playhead back to it. Key thumbnails are cached per camera + time and refresh
+  with the scene.
+
+- **3D-BOX document tools for the native chat.** The agent can now inspect and
+  edit a saved stage directly: `canvas_director_doc_read` returns a directory
+  view, a precise field (by section + name/index + path) or a section schema,
+  and `canvas_director_doc_edit` applies a batch of add/replace/remove
+  operations atomically. Invalid batches are rejected and rolled back before
+  the file is written, so the native chat no longer has to regenerate the whole
+  spec to move one camera or change one pose.
+
 ### Fixed
 - **Actor library crash fixed** (`ACTOR_PRESET_H_CLIENT is not defined`):
   the legacy-spec height table was dropped during the editor rewrite while
