@@ -189,6 +189,15 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   express the edit as operations. The panel now reports how many edits were
   applied.
 
+- **3D-BOX scenes now live in the project folder, not only in the browser.**
+  The full editor document (objects, lights, cameras, shots, keyframes) is
+  written to `craft/3dbox/scenes/<stageId>.json` with an 800 ms debounced
+  autosave, an 8 MB cap and structural guards (array types, at most 800
+  objects / 60 cameras / 240 shots / 60 lights). On open the panel picks the
+  newest of the project scene, the AI spec and the localStorage cache, so
+  moving to another machine or clearing the browser cache no longer loses the
+  stage; the first open migrates an existing local draft into the project.
+
 ### Fixed
 - **Actor library crash fixed** (`ACTOR_PRESET_H_CLIENT is not defined`):
   the legacy-spec height table was dropped during the editor rewrite while
