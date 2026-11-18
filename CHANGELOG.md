@@ -214,6 +214,16 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   it must return operations. Only the legacy full-spec fallback still sends the
   complete document, so token use and accidental rewrites both drop.
 
+- **Actor pages follow the host theme and share one polished control set.** The
+  full-screen character creator and the 16:9 import card no longer hard-code
+  the dark studio palette: panels use `bg-base` / `bg-layer-1/2`, text uses the
+  `label-*` ramp, borders use `border-l1/l2`, and the accent uses
+  `brand-primary`, so light and dark hosts both read correctly. Buttons, preset
+  cards, swatches, look cards and inputs got consistent hover / active /
+  `focus-visible` states, the icon rail gained a brand indicator bar, swatches
+  gained a hover lift and inset ring, and the creator stage gradient is derived
+  from theme layers instead of fixed dark hex values.
+
 ### Fixed
 - **Actor library crash fixed** (`ACTOR_PRESET_H_CLIENT is not defined`):
   the legacy-spec height table was dropped during the editor rewrite while
