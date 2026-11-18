@@ -138,6 +138,7 @@ const COVERAGE = [
 { sha: '12be4cf', keys: [/atomic AI scene edits|path operations|prototype paths|patch\/full/i] },
 { sha: '74c223f', keys: [/scenes now live in the project folder|scene persistence|craft\/3dbox\/scenes|debounced autosave/i] },
 { sha: 'e30db61', keys: [/shot cards|drag reordering|repacking the timeline|midpoint/i] },
+{ sha: '34f7d9b', keys: [/read the scene before changing it|compact summary|exact slices|read rounds/i] },
 ];
 for (const c of COVERAGE) {
   ok(c.keys.some((re) => re.test(coverageText)), '未发版提交 ' + c.sha + ' 在 CHANGELOG（Unreleased 或最新已发布段）里找不到对应记录（补记不全）');

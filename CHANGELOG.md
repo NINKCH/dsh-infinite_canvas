@@ -206,6 +206,14 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   preserving every shot's duration and repacking the timeline from 0, so the cut
   order can be changed without re-entering start/end times.
 
+- **3D-BOX AI edits now read the scene before changing it.** The patch prompt
+  no longer ships the whole spec: the model gets a compact summary (counts,
+  names, shot timings) and can request exact slices with
+  `{"read":[{"section":"characters","name":"男主","path":["pose"]}]}` or a
+  section schema, up to 12 reads / 20 KB per round and three read rounds before
+  it must return operations. Only the legacy full-spec fallback still sends the
+  complete document, so token use and accidental rewrites both drop.
+
 ### Fixed
 - **Actor library crash fixed** (`ACTOR_PRESET_H_CLIENT is not defined`):
   the legacy-spec height table was dropped during the editor rewrite while
