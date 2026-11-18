@@ -19345,16 +19345,16 @@ const DIRECTOR_KEY_HELP = [
           });
           if (alive) setShotThumbs(out);
           // 机位关键帧缩略图：只渲染当前机位（最多 12 张），点击可直接回到该时间点
-          const cam = (scene.cameras || []).find((c) => c.id === scene.activeCameraId);
+          const keyCam = (scene.cameras || []).find((c) => c.id === scene.activeCameraId);
           const camOut = {};
-          const keys = (cam && Array.isArray(cam.keys)) ? cam.keys.slice().sort((a, b) => (Number(a.t) || 0) - (Number(b.t) || 0)).slice(0, 12) : [];
+          const keys = (keyCam && Array.isArray(keyCam.keys)) ? keyCam.keys.slice().sort((a, b) => (Number(a.t) || 0) - (Number(b.t) || 0)).slice(0, 12) : [];
           keys.forEach((k) => {
             try {
               const t = Math.max(0, Number(k.t) || 0);
               const sc = (typeof E2.applyPlayhead === 'function') ? E2.applyPlayhead(base, t) : base;
-              sc.activeCameraId = cam.id;
+              sc.activeCameraId = keyCam.id;
               gl.r.draw(sc, {});
-              camOut[cam.id + ':' + t.toFixed(3)] = gl.cv.toDataURL('image/jpeg', 0.72);
+              camOut[keyCam.id + ':' + t.toFixed(3)] = gl.cv.toDataURL('image/jpeg', 0.72);
             } catch { /* 单张失败不影响其余 */ }
           });
           if (alive) setCamKeyThumbs(camOut);

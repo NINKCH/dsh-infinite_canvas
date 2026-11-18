@@ -33,10 +33,10 @@ const ok = (c, m) => { if (!c) errs.push(m); };
 // ③ 机位关键帧：只渲染当前机位、排序、上限 12、可按时间跳转
 {
   ok(cli.includes('camKeyThumbs') && cli.includes('setCamKeyThumbs'), '缺少机位关键帧缩略图状态');
-  ok(/const cam = \(scene\.cameras \|\| \[\]\)\.find\(\(c\) => c\.id === scene\.activeCameraId\)/.test(cli), '未按当前机位取关键帧');
+  ok(/const keyCam = \(scene\.cameras \|\| \[\]\)\.find\(\(c\) => c\.id === scene\.activeCameraId\)/.test(cli), '未按当前机位取关键帧');
   ok(/\.slice\(0, 12\)/.test(cli), '机位关键帧缩略图应限制 12 张');
   ok(/sort\(\(a, b\) => \(Number\(a\.t\) \|\| 0\) - \(Number\(b\.t\) \|\| 0\)\)/.test(cli), '机位关键帧应按时间排序');
-  ok(cli.includes("cam.id + ':' + t.toFixed(3)"), '缩略图缓存键应包含机位与时间');
+  ok(cli.includes("keyCam.id + ':' + t.toFixed(3)"), '缩略图缓存键应包含机位与时间');
   ok(/'data-role': 'dir-cam-keys'/.test(cli), '缺少机位关键帧条容器');
   ok(cli.includes('dshic-dir-camkey-card'), '缺少机位关键帧卡片类');
   ok(/onClick: \(e2\) => \{ e2\.stopPropagation\(\); S\.directorCamFollow = true; setPlayT\(t\); bumpView\(\); \}/.test(cli), '点击机位关键帧应跳到该时间');
