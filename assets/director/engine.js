@@ -3603,6 +3603,26 @@ export function addShot(scene, cameraId, start, duration) {
   return true;
 }
 
+/** 分镜重排：保持每段时长，按新顺序从 0 重新铺时间；总时长取各段之和。 */
+export function reorderShots(scene, from, to) {
+  if (!scene || !Array.isArray(scene.shots)) return false;
+  const list = scene.shots;
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return false;
+  if (from < 0 || to < 0 || from >= list.length || to >= list.length || from === to) return false;
+  const [moved] = list.splice(from, 1);
+  list.splice(to, 0, moved);
+  let t = 0;
+  for (const sh of list) {
+    const dur = Math.max(0.05, (Number(sh.end) || 0) - (Number(sh.start) || 0));
+    sh.start = Math.round(t * 1000) / 1000;
+    t += dur;
+    sh.end = Math.round(t * 1000) / 1000;
+  }
+  if (!scene.shot || typeof scene.shot !== 'object') scene.shot = {};
+  scene.shot.duration = Math.round(t * 1000) / 1000;
+  return true;
+}
+
 /** 删除分镜（按索引）。 */
 export function removeShot(scene, index) {
   if (!scene || !Array.isArray(scene.shots)) return false;

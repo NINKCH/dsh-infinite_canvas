@@ -864,6 +864,8 @@ function revealCanvasInRight() {
       'dirCamFrame': '显示相机框',
       'dirShotSize': '景别',
       'dirShotApplied': '景别已应用',
+      'dirShotDragHint': '拖动可调整镜头顺序',
+      'dirShotMoved': '镜头顺序已调整',
       'dirCurFill': '当前构图',
       'dirAddShot': '添加镜头',
       'dirPoseKey': '姿态关键帧',
@@ -2279,6 +2281,8 @@ function revealCanvasInRight() {
       'dirCamFrame': 'Show camera frame',
       'dirShotSize': 'Shot size',
       'dirShotApplied': 'Shot applied',
+      'dirShotDragHint': 'Drag to reorder shots',
+      'dirShotMoved': 'Shot order updated',
       'dirCurFill': 'Framing',
       'dirAddShot': 'Add shot',
       'dirPoseKey': 'Pose keyframe',
@@ -3574,6 +3578,15 @@ body[data-ds-dark-theme] .dshic-studio-modal{border-color:var(--dsw-alias-border
 .dshic-dir-tracklane{cursor:pointer;}
 .dshic-dir-shottrack{height:30px;}
 .dshic-dir-shotblock{position:absolute;top:3px;bottom:3px;border-radius:5px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,transparent);border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);color:var(--dsw-alias-brand-primary);font-size:10px;display:flex;align-items:center;padding:0 6px;overflow:hidden;white-space:nowrap;}
+.dshic-dir-shots{display:flex;gap:8px;padding:6px 12px;overflow-x:auto;overflow-y:hidden;border-bottom:1px solid var(--dsw-alias-border-l1);}
+.dshic-dir-shotcard{flex:none;width:128px;padding:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:8px;background:var(--dsw-alias-bg-layer-2);cursor:pointer;user-select:none;transition:border-color .12s,box-shadow .12s,transform .12s;}
+.dshic-dir-shotcard:hover{border-color:var(--dsw-alias-border-l2);transform:translateY(-1px);}
+.dshic-dir-shotcard.is-on{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px color-mix(in srgb,var(--dsw-alias-brand-primary) 45%,transparent);}
+.dshic-dir-shotthumb{position:relative;aspect-ratio:16/9;border-radius:5px;overflow:hidden;background:var(--dsw-alias-bg-layer-3,var(--dsw-alias-bg-layer-2));display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--dsw-alias-label-tertiary);}
+.dshic-dir-shotthumb img{width:100%;height:100%;object-fit:cover;display:block;}
+.dshic-dir-shotno{position:absolute;left:4px;top:3px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.55);color:#fff;font-size:10px;line-height:15px;}
+.dshic-dir-shotmeta{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:3px 2px 1px;font-size:10px;color:var(--dsw-alias-label-secondary);}
+.dshic-dir-shotcam{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .dshic-dir-tracklabel.is-on{color:var(--dsw-alias-brand-primary);font-weight:600;}
 .dshic-dir-track{height:26px;display:flex;align-items:center;gap:8px;padding:0 12px;border-top:1px solid var(--dsw-alias-border-l1);}
 .dshic-dir-tracklabel{flex:none;width:88px;font-size:11px;color:var(--dsw-alias-label-secondary);}
@@ -18974,6 +18987,9 @@ const DIRECTOR_KEY_HELP = [
     const [boxBrief, setBoxBrief] = useState('');
     const [boxBusy, setBoxBusy] = useState(false);
     const [charPick, setCharPick] = useState('');
+    const [shotThumbs, setShotThumbs] = useState({});   // 分镜卡缩略图（按索引缓存）
+    const shotDragRef = useRef(-1);                      // 拖拽中的分镜索引
+    const shotThumbGlRef = useRef(null);                // 16:9 分镜缩略图渲染器（复用一个 GL 上下文）
       const [boxSel, setBoxSel] = useState(null);   // 框选矩形 {x0,y0,x1,y1}
       const [dirtyState, setDirtyState] = useState(false);  // 有未保存改动
       const [previzMode, setPrevizMode] = useState('static'); // 'static' | 'dynamic' | 'render'（模式，不随暂停改变）
@@ -19719,6 +19735,43 @@ const DIRECTOR_KEY_HELP = [
             type: 'range', className: 'dshic-dir-scrub', min: 0, max: String(durS), step: '0.05',
             value: String(Math.min(playT, durS)),
             onChange: (e2) => setPlayT(Number(e2.target.value)),
+          })),
+        h('div', { className: 'dshic-dir-shots', 'data-role': 'dir-shot-cards' },
+          (scene.shots || []).map((s2, si) => {
+            const start = Math.max(0, Number(s2.start) || 0);
+            const end = Math.max(start + 0.05, Number(s2.end) || start + 2);
+            const camera = (scene.cameras || []).find((c) => c.id === s2.cameraId);
+            const active = playT >= start && playT < end;
+            return h('div', {
+              key: s2.id || ('card-' + si),
+              className: cls('dshic-dir-shotcard', active && 'is-on'),
+              draggable: true,
+              title: T('dirShotDragHint'),
+              onDragStart: () => { shotDragRef.current = si; },
+              onDragOver: (e2) => { e2.preventDefault(); },
+              onDrop: (e2) => {
+                e2.preventDefault();
+                const from = shotDragRef.current;
+                shotDragRef.current = -1;
+                if (from < 0 || from === si) return;
+                patch((n) => { if (E.reorderShots) E.reorderShots(n, from, si); });
+                setMsg({ kind: 'ok', text: T('dirShotMoved') });
+                bumpView();
+              },
+              onClick: (e2) => {
+                e2.stopPropagation();
+                S.directorCamFollow = true;
+                setPlayT(start);
+                if (s2.cameraId) setScene((n) => Object.assign({}, n, { activeCameraId: s2.cameraId }));
+                bumpView();
+              },
+            },
+              h('div', { className: 'dshic-dir-shotthumb' },
+                shotThumbs[si] ? h('img', { src: shotThumbs[si], alt: '', draggable: false }) : h('span', null, String(si + 1)),
+                h('span', { className: 'dshic-dir-shotno' }, String(si + 1))),
+              h('div', { className: 'dshic-dir-shotmeta' },
+                h('span', { className: 'dshic-dir-shotcam' }, String((camera && camera.name) || s2.cameraId || '—')),
+                h('span', null, (end - start).toFixed(1) + 's')));
           })),
         h('div', { className: 'dshic-dir-ruler', style: { width: timelineWidth + 'px' }, onPointerDown: seekFrom },
           Array.from({ length: Math.floor(durS) + 1 }).map((_, i) =>
