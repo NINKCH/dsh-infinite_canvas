@@ -178,6 +178,16 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   so a bad spec can never render as a mystery box. It also carries the
   three export-to-character image templates (2D anime / 3D model /
   photorealistic live-action) used when casting an actor onto a role.
+- **3D-BOX: atomic AI scene edits instead of whole-scene rewrites.** Natural
+  language edits now return a batch of path operations (add/replace/remove on
+  characters, props, cameras, shots, env, lights...) that the Host applies
+  atomically: one invalid path rejects the whole batch, prototype paths are
+  blocked, and the resulting spec is validated (camera/shot presence, shot
+  timing, section caps, 500 KB limit) before it is saved. The model sees a
+  compact summary plus the current spec, gets the validation error back for one
+  retry, and falls back to the legacy full-spec protocol only when it cannot
+  express the edit as operations. The panel now reports how many edits were
+  applied.
 
 ### Fixed
 - **Actor library crash fixed** (`ACTOR_PRESET_H_CLIENT is not defined`):
