@@ -19301,12 +19301,66 @@ const DIRECTOR_KEY_HELP = [
         if (sceneSavingRef.current) clearTimeout(sceneSavingRef.current);
         sceneSavingRef.current = setTimeout(() => {
           sceneSavingRef.current = null;
-          hostRpc('stageSceneSave', { projectId: S.activeId, stageId: S.directorStageId, scene }).catch(() => {});
+          setSceneSync('saving');
+          hostRpc('stageSceneSave', { projectId: S.activeId, stageId: S.directorStageId, scene })
+            .then((r) => setSceneSync(r && r.ok ? 'saved' : 'error'))
+            .catch(() => setSceneSync('error'));
         }, 800);
         return () => {
           if (sceneSavingRef.current) { clearTimeout(sceneSavingRef.current); sceneSavingRef.current = null; }
         };
       }, [open, engReady, scene, S.activeId, S.directorStageId]);
+
+      // 分镜卡缩略图：离屏 16:9 渲染每个分镜的中点（复用单个 GL 上下文，最多 24 张）
+      useEffect(() => {
+        if (!open || !engReady || !scene) return undefined;
+        let alive = true;
+        const timer = setTimeout(() => {
+          const E2 = directorEngine();
+          if (!E2 || typeof E2.createDirectorGlRenderer !== 'function') return;
+          let gl = shotThumbGlRef.current;
+          if (!gl) {
+            try {
+              const cv = document.createElement('canvas');
+              cv.width = 240; cv.height = 135;
+              const r = E2.createDirectorGlRenderer(cv);
+              if (!r) return;
+              r.resize(240, 135);
+              gl = { cv, r };
+              shotThumbGlRef.current = gl;
+            } catch { return; }
+          }
+          const base = (typeof E2.buildExportScene === 'function') ? E2.buildExportScene(scene) : scene;
+          const out = {};
+          (scene.shots || []).slice(0, 24).forEach((sh, i) => {
+            try {
+              const start = Math.max(0, Number(sh.start) || 0);
+              const end = Math.max(start + 0.05, Number(sh.end) || start + 2);
+              const t = start + (end - start) / 2;
+              const sc = (typeof E2.applyPlayhead === 'function') ? E2.applyPlayhead(base, t) : base;
+              if (sh.cameraId) sc.activeCameraId = sh.cameraId;
+              gl.r.draw(sc, {});
+              out[i] = gl.cv.toDataURL('image/jpeg', 0.72);
+            } catch { /* 单张失败不影响其余 */ }
+          });
+          if (alive) setShotThumbs(out);
+          // 机位关键帧缩略图：只渲染当前机位（最多 12 张），点击可直接回到该时间点
+          const cam = (scene.cameras || []).find((c) => c.id === scene.activeCameraId);
+          const camOut = {};
+          const keys = (cam && Array.isArray(cam.keys)) ? cam.keys.slice().sort((a, b) => (Number(a.t) || 0) - (Number(b.t) || 0)).slice(0, 12) : [];
+          keys.forEach((k) => {
+            try {
+              const t = Math.max(0, Number(k.t) || 0);
+              const sc = (typeof E2.applyPlayhead === 'function') ? E2.applyPlayhead(base, t) : base;
+              sc.activeCameraId = cam.id;
+              gl.r.draw(sc, {});
+              camOut[cam.id + ':' + t.toFixed(3)] = gl.cv.toDataURL('image/jpeg', 0.72);
+            } catch { /* 单张失败不影响其余 */ }
+          });
+          if (alive) setCamKeyThumbs(camOut);
+        }, 260);
+        return () => { alive = false; clearTimeout(timer); };
+      }, [open, engReady, scene]);
 
       // 播放循环（只依赖 playing/open；不依赖 scene，否则每帧重渲染都重启 rAF → 暂停失灵）
       useEffect(() => {
@@ -19687,6 +19741,10 @@ const DIRECTOR_KEY_HELP = [
         if (cam2 && Array.isArray(cam2.keys)) return cam2.keys;
         return [];
       };
+      const activeCam = (scene.cameras || []).find((c) => c.id === scene.activeCameraId);
+      const activeCamKeys = (activeCam && Array.isArray(activeCam.keys))
+        ? activeCam.keys.slice().sort((a, b) => (Number(a.t) || 0) - (Number(b.t) || 0)).slice(0, 12)
+        : [];
       const timelineDock = (previzMode === 'dynamic' || previzMode === 'render' || S.directorTimelineOpen) ? h('div', { className: 'dshic-dir-dock' },
         h('div', { className: 'dshic-dir-dockbar' },
           h('span', { className: 'dshic-dir-docktitle' }, T('dirTimeline')),
