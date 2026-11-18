@@ -6613,6 +6613,122 @@ export function apply(ctx) {
         });
 
         reg({
+          name: 'canvas_director_doc_read',
+          description: '读取 3D-BOX 预演文档的局部内容（不返回整份 spec）：可先列某类对象的名称与数量，再按 name/index + path 读精确字段，或读某 section 的字段 schema。先用它看清现状，再用 canvas_director_doc_edit 做原子修改。每次最多 12 项 / 20 KB。',
+          parameters: {
+            type: 'object',
+            properties: {
+              projectId: { type: 'string', description: '项目 id' },
+              stageId: { type: 'string', description: '可选：3D-BOX 舞台 id（缺省为项目最近一次舞台）' },
+              reads: {
+                type: 'array',
+                description: '一次多项读取；与 section/index/name/path/schema 单条参数二选一',
+                items: {
+                  type: 'object',
+                  properties: {
+                    section: { type: 'string', description: 'title/duration/env/style/models/characters/props/cameras/shots/shot/lights/fog/dof' },
+                    index: { type: 'integer', description: '数组 section 的 0 基下标' },
+                    name: { type: 'string', description: '按名称/assetId 选择数组项' },
+                    path: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'number' }] }, description: '字段路径，如 ["pose"] 或 ["keys",0,"t"]' },
+                    schema: { type: 'string', description: '读取该 section 的字段结构（与 section 二选一）' },
+                  },
+                  additionalProperties: false,
+                },
+              },
+              section: { type: 'string', description: '单条读取的 section' },
+              index: { type: 'integer', description: '单条读取：数组下标' },
+              name: { type: 'string', description: '单条读取：按名称/assetId' },
+              path: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'number' }] }, description: '单条读取：字段路径' },
+              schema: { type: 'string', description: '单条读取：section schema' },
+            },
+            required: ['projectId'],
+            additionalProperties: false,
+          },
+          output: textOutput,
+          timeoutMs: 15000,
+          async execute(args) {
+            const pid = String((args && args.projectId) || '');
+            const stageId = String((args && args.stageId) || '') || undefined;
+            const cur = await methods.directorStageLoad({ projectId: pid, stageId });
+            if (!cur || !cur.ok) return { ok: false, text: '❌ 读取场景失败：' + ((cur && cur.error) || '未知错误') };
+            if (!cur.found || !cur.spec) return { ok: false, text: '❌ 当前项目还没有 3D-BOX 规格：先用 canvas_director_stage action=brief/apply 建一版' };
+            const reads = Array.isArray(args && args.reads) && args.reads.length
+              ? args.reads
+              : [{ section: args && args.section, index: args && args.index, name: args && args.name, path: args && args.path, schema: args && args.schema }];
+            let result;
+            try { result = readSpecSlices(cur.spec, reads); }
+            catch (e) { return { ok: false, text: '❌ ' + String((e && e.message) || e) }; }
+            const lines = result.results.map((r, i) => '[' + (i + 1) + '] ' + (r.ok ? JSON.stringify(r.value) : '❌ ' + r.error));
+            return {
+              ok: true, projectId: pid, summary: specSummary(cur.spec), results: result.results,
+              text: '✅ 3D-BOX 文档读取（' + result.results.length + ' 项）\n' + lines.join('\n'),
+            };
+          },
+        });
+        reg({
+          name: 'canvas_director_doc_edit',
+          description: '对 3D-BOX 预演文档做原子差分编辑：传 operations 数组（add/replace/remove + section/index|name/path/value），整批成功才落盘，任一条非法整批不生效并返回错误。改前先用 canvas_director_doc_read 看清字段；不要用整份 spec 覆盖。',
+          parameters: {
+            type: 'object',
+            properties: {
+              projectId: { type: 'string', description: '项目 id' },
+              stageId: { type: 'string', description: '可选：3D-BOX 舞台 id' },
+              operations: {
+                type: 'array',
+                description: '原子操作批（1–100 条）',
+                items: {
+                  type: 'object',
+                  properties: {
+                    section: { type: 'string', description: '目标 section' },
+                    index: { type: 'integer', description: '数组项下标（与 name 二选一）' },
+                    name: { type: 'string', description: '按名称/assetId 选择数组项' },
+                    path: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'number' }] }, description: '相对字段路径；"-" 表示追加' },
+                    op: { type: 'string', enum: ['add', 'replace', 'remove'], description: '操作类型' },
+                    value: { description: 'add/replace 的新值（JSON）' },
+                  },
+                  required: ['section', 'path', 'op'],
+                  additionalProperties: false,
+                },
+              },
+            },
+            required: ['projectId', 'operations'],
+            additionalProperties: false,
+          },
+          output: textOutput,
+          timeoutMs: 30000,
+          async execute(args) {
+            const pid = String((args && args.projectId) || '');
+            const stageId = String((args && args.stageId) || '') || undefined;
+            const ops = args && args.operations;
+            if (!Array.isArray(ops) || !ops.length) return { ok: false, text: '❌ 需要 operations 数组（1–100 条）' };
+            const cur = await methods.directorStageLoad({ projectId: pid, stageId });
+            if (!cur || !cur.ok) return { ok: false, text: '❌ 读取场景失败：' + ((cur && cur.error) || '未知错误') };
+            if (!cur.found || !cur.spec) return { ok: false, text: '❌ 当前项目还没有 3D-BOX 规格：先用 canvas_director_stage action=brief/apply 建一版' };
+            try {
+              const applied = applySpecOperations(cur.spec, ops);
+              const next = applied.spec;
+              sanitizeDirectorModels(next, new Map(loadDirectorCatalog().map((m) => [String(m.id), m])));
+              normalizeDirectorParts(next);
+              const eng = await loadDirectorEngine();
+              if (eng && typeof eng.buildStageFromSpec === 'function') {
+                const built = eng.buildStageFromSpec(next);
+                if (!built || !Array.isArray(built.cameras) || !built.cameras.length || !Array.isArray(built.shots) || !built.shots.length) {
+                  throw new Error('编辑后缺机位/分镜，无法构建');
+                }
+              }
+              const saved = await methods.directorStageSave({ projectId: pid, stageId, spec: next });
+              if (!saved || !saved.ok) throw new Error((saved && saved.error) || '保存失败');
+              return {
+                ok: true, projectId: pid, applied: applied.applied, summary: specSummary(next),
+                text: '✅ 已原子应用 ' + applied.applied + ' 条修改并写入项目（' + ((next.cameras || []).length) + ' 机位 / ' + ((next.shots || []).length) + ' 分镜）。刷新 3D-BOX 即可预览。',
+              };
+            } catch (e) {
+              return { ok: false, text: '❌ 修改未生效（整批回滚）：' + String((e && e.message) || e) };
+            }
+          },
+        });
+
+        reg({
           name: 'canvas_list_presets',
           description: '列出运镜/转场预设（视频节点“尝试”区、3D-BOX 预设页、Agent 共用一份）。kind=all/camera/transition/template；先查清单再选 id，避免编造。',
           parameters: {
