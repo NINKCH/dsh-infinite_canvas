@@ -223,6 +223,85 @@ export function specSummary(spec) {
   };
 }
 
+const SCHEMA_HINTS = {
+  title: 'string',
+  duration: 'number, seconds, 0.5–300',
+  env: '{ preset?: "studio"|"daylight"|"night", bg?: "#rrggbb", ground?: "#rrggbb", grid?: boolean, tonemap?: "agx"|"linear"|"aces", exposure?: number, sky?: object, fog?: { color, near, far } }',
+  style: 'string',
+  models: '[{ assetId: string, name?: string, pos: [x,y,z], rotY?: number, h?: number, scale?: [x,y,z], color?: string }]',
+  characters: '[{ name: string, pos: [x,y,z], rotY?: number, pose?: string, color?: string, path?: [[x,z],...], pathFace?: boolean, locomotion?: object, keys?: [{t,pos?,rotY?}], poseAnim?: [{t,pose}], poseKeys?: [{t,bonePose}], clips?: object[], loop?: boolean }]',
+  props: '[{ name: string, preset?: string, pos: [x,y,z], scale?: [x,y,z], color?: string, rotY?: number, rx?: number, rz?: number, parts?: object[], array?: {count,offset,rotY?}, mirror?: "x"|"z"|"xz", scatter?: {count,radius,seed?}, attach?: {to,bone,offset,rotY?} }]',
+  cameras: '[{ name: string, pos: [x,y,z], target: [x,y,z], fov: number, keys?: [{t,pos,target,fov,ease}] }]',
+  shots: '[{ camera: string, start: number, end: number, label?: string }]',
+  shot: '{ duration: number, cameraMove?: string }',
+  lights: '[{ type: "ambient"|"directional"|"point"|"spot"|"hemisphere", color: string, intensity: number, position?: [x,y,z], target?: [x,y,z] }]',
+  fog: '{ color?: string, near?: number, far?: number }',
+  dof: '{ enabled?: boolean, focus?: number, aperture?: number }',
+};
+const MAX_READS = 12;
+const MAX_READ_BYTES = 20000;
+const labelOf = (x) => String((x && (x.name || x.assetId || x.label || x.id || x.title)) || '');
+
+export function specSchemaHint(section) {
+  const key = String(section || '');
+  if (!SPEC_SECTIONS.includes(key)) throw new Error('不支持 schema：' + key);
+  return SCHEMA_HINTS[key] || 'object';
+}
+
+/**
+ * 差分读取：模型先按 section/index|name/path 取局部值，再决定怎么改。
+ * 单轮最多 12 项 / 20 KB；每项失败只影响自己，不抛整轮异常。
+ * @returns {{ results: Array<{ok:boolean, section?:string, index?:number, value?:any, error?:string}> }}
+ */
+export function readSpecSlices(spec, reads) {
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return { results: [{ ok: false, error: '当前 spec 不可读' }] };
+  if (!Array.isArray(reads)) return { results: [{ ok: false, error: 'read 必须是数组' }] };
+  if (!reads.length) return { results: [] };
+  if (reads.length > MAX_READS) return { results: [{ ok: false, error: '单轮最多 ' + MAX_READS + ' 项读取' }] };
+  const results = [];
+  let total = 0;
+  const push = (item) => {
+    const size = bytesOf(item);
+    if (total + size > MAX_READ_BYTES) {
+      results.push({ ok: false, section: item.section || null, error: '本轮读取超过 20 KB，请缩小 path 或分轮读取' });
+      total = MAX_READ_BYTES + 1;
+      return;
+    }
+    total += size;
+    results.push(item);
+  };
+  for (const req of reads) {
+    try {
+      if (!req || typeof req !== 'object' || Array.isArray(req)) throw new Error('读取项必须是对象');
+      if (req.schema !== undefined) {
+        const section = String(req.schema);
+        push({ ok: true, schema: section, value: specSchemaHint(section) });
+        continue;
+      }
+      const section = String(req.section || '');
+      if (!SPEC_SECTIONS.includes(section)) throw new Error('不支持的 section：' + section);
+      const value = spec[section];
+      if (ARRAY_SECTIONS.has(section)) {
+        if (!Array.isArray(value)) throw new Error(section + ' 不是数组');
+        if (Number.isInteger(req.index) || req.name !== undefined) {
+          const index = Number.isInteger(req.index) ? req.index : findIndexByName(value, req.name);
+          if (index < 0 || index >= value.length) throw new Error(section + ' 找不到目标' + (req.name !== undefined ? '：' + req.name : '：' + req.index));
+          const item = Array.isArray(req.path) ? readAt(value[index], req.path) : value[index];
+          push({ ok: true, section, index, value: item });
+        } else {
+          push({ ok: true, section, value: { count: value.length, names: value.map(labelOf).filter(Boolean) } });
+        }
+      } else {
+        const item = Array.isArray(req.path) ? readAt(value, req.path) : value;
+        push({ ok: true, section, value: item === undefined ? null : item });
+      }
+    } catch (e) {
+      results.push({ ok: false, error: String((e && e.message) || e) });
+    }
+  }
+  return { results };
+}
+
 /**
  * 原子应用一组操作：全部成功才返回新 spec；任何一条失败抛错（原 spec 不被修改）。
  * @returns {{ spec: object, applied: number, summary: object }}

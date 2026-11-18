@@ -21,7 +21,7 @@ import { createProduction, PRODUCTION_STAGES, PRODUCTION_STAGE_ZH } from './prod
 import { planShotSegments } from './shot-segments.js';
 import { validateActorSpec, normalizeActorSpec, describeActorSpec, sanitizeStyleOverride, ACTOR_PRESET_IDS, HAIR_IDS, TOP_IDS, BOTTOM_IDS, DRESS_IDS, SHOES_IDS } from './actor-spec.js';
 import { buildActorStage, createSceneScriptApi } from './assets/director/engine.js';
-import { applySpecOperations, specSummary } from './assets/director/spec-ops.js';
+import { applySpecOperations, specSummary, readSpecSlices } from './assets/director/spec-ops.js';
 
 /** 制作阶段机与流程闸门（0.20.0）：deps 全是本模块的函数声明（已提升，运行时才调用）。 */
 const PROD = createProduction({
@@ -4234,7 +4234,9 @@ export function apply(ctx) {
     /** 3D-BOX 差分改景：模型只输出原子操作，本地批量应用 + 校验；失败带错误重试，最后才退回整份 spec。 */
     const DIRECTOR_PATCH_SYSTEM = [
       'You are a 3D previs scene editor. Edit the CURRENT SPEC with atomic operations instead of rewriting it.',
-      'Return ONLY one JSON object: {"operations":[ ... ]}. No prose, no markdown fences.',
+      'Return ONLY one JSON object: {"operations":[ ... ]} or {"read":[ ... ]}. No prose, no markdown fences.',
+      'You may inspect the document before editing: {"read":[{"section":"characters","name":"男主","path":["pose"]}]}, {"read":[{"section":"cameras"}]} lists names, {"read":[{"schema":"cameras"}]} returns the field schema. The host replies in the next message; then return operations. Max 12 reads per round, 20 KB.',
+      'Only the compact summary is provided up front. Do not guess unseen values; read the exact field first.',
       'Operation shape: { "section": string, "index"?: integer, "name"?: string, "path": array, "op": "add"|"replace"|"remove", "value"?: any }',
       'Allowed sections: title, duration, env, style, models, characters, props, cameras, shots, shot, lights, fog, dof.',
       'Array sections (models/characters/props/cameras/shots/lights): pick an item with "index" (0-based) or "name" (character/camera name or assetId). Append with { "section":"props", "path":["-"], "op":"add", "value":{...} }.',
@@ -4269,17 +4271,30 @@ export function apply(ctx) {
 
       const summary = specSummary(currentSpec);
       let lastErr = null;
-      // ① 差分协议：两轮；模型若直接给整份 spec 则当场接受，不浪费重试。
-      for (let attempt = 0; attempt < 2; attempt++) {
+      // ① 差分协议：先摘要 + 按需局部读取，再原子编辑；最多 4 轮（3 轮读取 + 1 轮编辑）。
+      // 模型若直接给整份 spec 则当场接受，不浪费重试。
+      const transcript = [];
+      let readRounds = 0;
+      for (let attempt = 0; attempt < 4; attempt++) {
         const parts = [
           'CURRENT SPEC SUMMARY:\n' + JSON.stringify(summary),
-          'CURRENT SPEC JSON:\n' + JSON.stringify(currentSpec),
+          ...transcript,
           'INSTRUCTION:\n' + text,
         ];
-        if (attempt > 0) parts.push('【修正】上一轮操作不可用：' + String((lastErr && lastErr.message) || lastErr) + '\n只输出修正后的 {"operations":[...]} JSON。');
+        if (lastErr) parts.push('【修正】上一轮不可用：' + String((lastErr && lastErr.message) || lastErr) + '\n只输出修正后的 {"operations":[...]} 或 {"read":[...]} JSON。');
         const raw = await call({ system: DIRECTOR_PATCH_SYSTEM, user: parts.join('\n\n') });
         const parsed = roomJson(raw);
         if (!parsed || typeof parsed !== 'object') { lastErr = new Error('模型没有返回可解析的 JSON'); continue; }
+        if (Array.isArray(parsed.read) && parsed.read.length) {
+          if (readRounds >= 3) { lastErr = new Error('读取轮次过多，请直接给出 operations'); continue; }
+          readRounds++;
+          let result;
+          try { result = readSpecSlices(currentSpec, parsed.read); }
+          catch (e) { lastErr = e; continue; }
+          transcript.push('HOST READ RESULT #' + readRounds + ':\n' + JSON.stringify(result));
+          lastErr = null;
+          continue;
+        }
         if (Array.isArray(parsed.operations)) {
           if (!parsed.operations.length) { lastErr = new Error('模型认为该指令无法用差分操作表达'); continue; }
           try {
