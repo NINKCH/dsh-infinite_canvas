@@ -240,6 +240,13 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   the file is written, so the native chat no longer has to regenerate the whole
   spec to move one camera or change one pose.
 
+- **Actor creator leaves the host top bar visible.** The full-screen creator is
+  now an inset panel: it starts below the host top bar
+  (`top: var(--dshic-host-top, 40px)`), keeps 8 px on the sides and bottom, and
+  gains rounded corners and a shadow, so the DeepSeek toolbar stays visible and
+  clickable. The 16:9 import card and the legacy editor dialog cap their height
+  to the space below that bar instead of 92vh / 90vh.
+
 ### Fixed
 - **Actor library crash fixed** (`ACTOR_PRESET_H_CLIENT is not defined`):
   the legacy-spec height table was dropped during the editor rewrite while

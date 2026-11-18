@@ -144,6 +144,7 @@ const COVERAGE = [
 { sha: 'e08faa1', keys: [/document tools for the native chat|canvas_director_doc_read|rolled back before/i] },
 { sha: 'b67d452', keys: [/where the scene is saved|camera-key cards|16:9 thumbnail/i] },
 { sha: '90a27cf', keys: [/camera-key cards|camera-key thumbnail|current camera/i] },
+{ sha: '01817e5', keys: [/leaves the host top bar visible|inset panel|dshic-host-top|DeepSeek toolbar/i] },
 ];
 for (const c of COVERAGE) {
   ok(c.keys.some((re) => re.test(coverageText)), '未发版提交 ' + c.sha + ' 在 CHANGELOG（Unreleased 或最新已发布段）里找不到对应记录（补记不全）');
