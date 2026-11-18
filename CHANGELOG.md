@@ -198,6 +198,14 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   moving to another machine or clearing the browser cache no longer loses the
   stage; the first open migrates an existing local draft into the project.
 
+- **3D-BOX shot cards with live thumbnails and drag reordering.** The timeline
+  now opens with a horizontal strip of 16:9 shot cards, each rendered offscreen
+  from the shot's midpoint (its own camera, final export look) and cached per
+  scene revision. Clicking a card jumps the playhead to the shot start and
+  selects its camera; dragging a card onto another reorders the sequence while
+  preserving every shot's duration and repacking the timeline from 0, so the cut
+  order can be changed without re-entering start/end times.
+
 ### Fixed
 - **Actor library crash fixed** (`ACTOR_PRESET_H_CLIENT is not defined`):
   the legacy-spec height table was dropped during the editor rewrite while
