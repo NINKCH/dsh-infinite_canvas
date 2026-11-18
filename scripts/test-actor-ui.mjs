@@ -225,6 +225,21 @@ ok(src.includes("'subjStyleAdd'") && src.includes("'subjStyleDel'") && src.inclu
   ok(/data-role': 'actor-studio-looks'/.test(src) && /data-role': 'actor-look-card'/.test(src), '缺底部造型卡');
   { const seg = src.slice(src.indexOf('function ActorEditor('), src.indexOf('function ActorImportDialog(')); ok(seg.length > 1000 && !/type: 'color'/.test(seg), '创建页不应再使用原生取色器（应为色板 swatch）'); }
   ok(/dshic-actor-studio\{position:fixed;inset:0/.test(src), '创建页不是全屏层（position:fixed;inset:0）');
+  // 主题跟随（Batch A）：演员两页不得硬编码深色/金色；色板、按钮、卡片统一 token 与焦点态
+  {
+    const a = src.indexOf('/* AI 演员角色创建页');
+    const b = src.indexOf('.dshic-actor-import-msg');
+    const css = (a >= 0 && b > a) ? src.slice(a, b) : '';
+    ok(css.length > 2000, '缺演员两页 CSS 段（无法验证主题跟随）');
+    ok(!/#0e1116|#10141a|#11151b|#20242b|#262a31|#23272e|#e8eaed|#cfd3d8|#d2a85a/.test(css), '演员两页仍硬编码固定深色/金色');
+    ok(!/rgba\(255,255,255,\.0[0-9]|rgba\(232,234,237/.test(css), '演员两页仍用固定白色透明层');
+    ok((css.match(/--dsw-alias-/g) || []).length >= 30, '演员两页主题 token 覆盖不足');
+    ok(/dshic-actor-studio\{[^}]*background:var\(--dsw-alias-bg-base\)/.test(css), '创建页底色未跟随主题');
+    ok(/dshic-actor-import\{[^}]*background:var\(--dsw-alias-bg-base\)/.test(css), '导入卡底色未跟随主题');
+    ok((css.match(/:focus-visible/g) || []).length >= 2, '演员两页缺 focus-visible 焦点态');
+    ok(/\.dshic-as-look-card:hover\{[^}]*transform:translateY\(-1px\)/.test(css), '造型卡缺 hover 抬升');
+    ok(/\.dshic-as-swatch:hover\{[^}]*transform:scale/.test(css), '色板缺 hover 反馈');
+  }
   ok(/function ActorPreview\(/.test(src) && /createActorRenderer\(cv/.test(src), '缺实时 3D 预览组件（ActorKit 渲染器）');
   ok(/'data-role': 'actor-edit'/.test(src), '演员卡缺「调造型」入口');
   ok(/'data-role': 'actor-export-frames'/.test(src) && /readPixels/.test(src), '缺参考帧导出（readPixels 渲染）');
