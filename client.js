@@ -18981,6 +18981,8 @@ const DIRECTOR_KEY_HELP = [
       // 任何「不影响 scene 但影响画面」的变化（切模式/选中/悬停/显示开关）都必须 bumpView()，
       // 渲染 effect 只认这个 revision → 不再出现「切了模式要等点击画面才刷新」。
       const canvasRef = useRef(null);
+      const sceneLoadedRef = useRef(false);   // 场景加载完成前不允许自动保存（防止旧缓存覆盖 Host 新文档）
+      const sceneSavingRef = useRef(null);    // 场景落盘防抖 timer
       const dirWheelHandlerRef = useRef(null);   // 最新的滚轮处理器（原生监听转发用）
       const dirViewportElRef = useRef(null);
       const dirWheelListenerRef = useRef(null);
@@ -19175,30 +19177,56 @@ const DIRECTOR_KEY_HELP = [
       // 引擎 + 模型清单
       useEffect(() => {
         if (!open) return;
+        // 场景文档项目级同步：加载完成前不允许自动保存，避免用旧缓存盖掉 Host 上的新文档。
+        sceneLoadedRef.current = false;
         loadDirectorEngine().then(() => {
           setEngReady(true);
           const localStage = ENG.loadStageDoc(S.activeId, T('directorDefaultTitle'), S.directorStageId);
           setScene(localStage);
-        // ── AI 规格自动套用：仅当 Host 规格比本地场景更新（或本地尚无修改）时应用 ──
+        // ── 项目场景 / AI 规格 / 本地缓存三方取最新 ──
         (async () => {
+          let best = { t: Number(localStage && localStage.updatedAt) || 0, scene: localStage, from: 'local' };
+          let autoExport = false;
           try {
             const r = await hostRpc('directorStageLoad', { projectId: S.activeId, stageId: S.directorStageId });
-            const localUpdated = Number(localStage && localStage.updatedAt) || 0;
-            const hostUpdated = Number(r && r.savedAt) || 0;
-            if (r && r.ok && r.found && r.spec && (!localUpdated || hostUpdated > localUpdated)) {
-              const built = ENG.buildStageFromSpec ? ENG.buildStageFromSpec(r.spec) : null;
-              if (built) {
-                built.updatedAt = hostUpdated || Date.now();
-                ENG.saveStageDoc(S.activeId, built, S.directorStageId);
-                setScene(built);
-                setMsg({ kind: 'ok', text: T('dirSpecApplied') });
-                // AI 全自动出片：规格里带 autoExport:true 时，套用后直接走「导出视频」
-                if (r.spec && r.spec.autoExport) {
-                  setTimeout(() => { try { if (exportVideoRef.current) exportVideoRef.current(); } catch (e3) { setMsg({ kind: 'err', text: String(e3 && e3.message || e3) }); } }, 600);
+            if (r && r.ok && r.found && r.spec) {
+              const t = Number(r.savedAt) || 0;
+              if (t > best.t) {
+                const built = ENG.buildStageFromSpec ? ENG.buildStageFromSpec(r.spec) : null;
+                if (built) {
+                  built.updatedAt = t || Date.now();
+                  best = { t, scene: built, from: 'spec' };
+                  autoExport = !!(r.spec && r.spec.autoExport);
                 }
               }
             }
           } catch { /* 没有规格就用本地场景 */ }
+          try {
+            const rs = await hostRpc('stageSceneLoad', { projectId: S.activeId, stageId: S.directorStageId });
+            if (rs && rs.ok && rs.found && rs.scene) {
+              const t = Number(rs.savedAt) || 0;
+              if (t > best.t) {
+                const migrated = ENG.migrateStageScene ? ENG.migrateStageScene(rs.scene) : rs.scene;
+                migrated.updatedAt = t || Date.now();
+                best = { t, scene: migrated, from: 'scene' };
+                autoExport = false;
+              }
+            } else if (rs && rs.ok && !rs.found && Array.isArray(localStage.objects) && localStage.objects.length) {
+              // 首次升级：把本地草稿推到项目，之后换机器/清缓存也能恢复
+              hostRpc('stageSceneSave', { projectId: S.activeId, stageId: S.directorStageId, scene: localStage }).catch(() => {});
+            }
+          } catch { /* 场景文件读取失败不阻塞打开 */ }
+          if (best.scene !== localStage) {
+            try { ENG.saveStageDoc(S.activeId, best.scene, S.directorStageId); } catch { /* 本地缓存失败不影响 */ }
+            setScene(best.scene);
+            if (best.from === 'spec') setMsg({ kind: 'ok', text: T('dirSpecApplied') });
+          }
+          sceneLoadedRef.current = true;
+          // AI 全自动出片：规格里带 autoExport:true 时，套用后直接走「导出视频」
+          if (autoExport) {
+            setTimeout(() => { try { if (exportVideoRef.current) exportVideoRef.current(); } catch (e3) { setMsg({ kind: 'err', text: String(e3 && e3.message || e3) }); } }, 600);
+          }
+          bumpView();
         })();
           bumpView();
           // 场景里引用到的模型必须全部预加载：否则 tree/furniture/building 等资产在重开后会退化成方块
@@ -19217,6 +19245,19 @@ const DIRECTOR_KEY_HELP = [
           loadModelIndex().then(async (l) => { if (l && l.length) bumpView(); await loadModel('xbot').catch(() => {}); await preloadSceneAssets(); bumpView(); }).catch(() => {});
         }).catch((e) => setMsg({ kind: 'err', text: T('dirEngineFail') + ' ' + String((e && e.message) || e) }));
       }, [open, S.activeId, S.directorStageId]);
+
+      // 场景文档项目级自动保存（防抖 800ms）：localStorage 只是缓存，项目目录才是真源。
+      useEffect(() => {
+        if (!open || !engReady || !scene || !sceneLoadedRef.current) return undefined;
+        if (sceneSavingRef.current) clearTimeout(sceneSavingRef.current);
+        sceneSavingRef.current = setTimeout(() => {
+          sceneSavingRef.current = null;
+          hostRpc('stageSceneSave', { projectId: S.activeId, stageId: S.directorStageId, scene }).catch(() => {});
+        }, 800);
+        return () => {
+          if (sceneSavingRef.current) { clearTimeout(sceneSavingRef.current); sceneSavingRef.current = null; }
+        };
+      }, [open, engReady, scene, S.activeId, S.directorStageId]);
 
       // 播放循环（只依赖 playing/open；不依赖 scene，否则每帧重渲染都重启 rAF → 暂停失灵）
       useEffect(() => {

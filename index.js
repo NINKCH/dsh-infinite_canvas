@@ -5100,6 +5100,57 @@ export function apply(ctx) {
         items.sort((a, b) => b.savedAt - a.savedAt);
         return { ok: true, multiStage: true, items };
       },
+      /** 3D-BOX 编辑器场景文档（含道具/灯光/多机位/分镜的完整工作区，比 spec 更全）。
+       *  按项目落盘到 <项目>/craft/3dbox/scenes/<stageId>.json；无 stageId 时用 scene.json。
+       *  只做结构守卫与体积上限，细粒度迁移交给客户端引擎（migrateStageScene）。 */
+      async stageSceneSave(args) {
+        const dir = await methods.projectDirGet({ projectId: args && args.projectId });
+        if (!dir || !dir.ok) return { ok: false, error: (dir && dir.error) || '项目目录不可用' };
+        const stageId = safeStageId(args && args.stageId);
+        const scene = (args && args.scene) || null;
+        if (!scene || typeof scene !== 'object' || Array.isArray(scene)) return { ok: false, error: '缺少 scene 对象' };
+        if (!Array.isArray(scene.objects)) return { ok: false, error: 'scene.objects 必须是数组' };
+        for (const [key, limit] of [['objects', 800], ['cameras', 60], ['shots', 240], ['lights', 60]]) {
+          if (scene[key] !== undefined && !Array.isArray(scene[key])) return { ok: false, error: 'scene.' + key + ' 必须是数组' };
+          if (Array.isArray(scene[key]) && scene[key].length > limit) return { ok: false, error: 'scene.' + key + ' 最多 ' + limit + ' 项' };
+        }
+        const savedAt = Date.now();
+        const payload = { version: 1, savedAt, stageId: stageId || null, scene };
+        let bytes = 0;
+        try { bytes = Buffer.byteLength(JSON.stringify(payload)); } catch { return { ok: false, error: '场景无法序列化' }; }
+        if (bytes > 8 * 1024 * 1024) return { ok: false, error: '场景超过 8 MB，请删减对象/关键帧' };
+        const craftDir = path.join(dir.abs, 'craft');
+        const sceneDir = path.join(craftDir, '3dbox', 'scenes');
+        const file = stageId ? path.join(sceneDir, stageId + '.json') : path.join(craftDir, '3dbox', 'scene.json');
+        try {
+          mkdirSync(stageId ? sceneDir : path.join(craftDir, '3dbox'), { recursive: true });
+          const tmp = file + '.' + process.pid + '.tmp';
+          writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8');
+          try { renameSync(tmp, file); }
+          catch { writeFileSync(file, JSON.stringify(payload, null, 2), 'utf8'); try { unlinkSync(tmp); } catch { /* 临时文件已不在 */ } }
+        } catch (e) {
+          return { ok: false, error: '写入失败: ' + String((e && e.message) || e) };
+        }
+        return { ok: true, projectId: String(args.projectId), stageId: stageId || null, file, bytes, savedAt };
+      },
+      async stageSceneLoad(args) {
+        const dir = await methods.projectDirGet({ projectId: args && args.projectId });
+        if (!dir || !dir.ok) return { ok: false, error: (dir && dir.error) || '项目目录不可用' };
+        const stageId = safeStageId(args && args.stageId);
+        const file = stageId
+          ? path.join(dir.abs, 'craft', '3dbox', 'scenes', stageId + '.json')
+          : path.join(dir.abs, 'craft', '3dbox', 'scene.json');
+        if (!existsSync(file)) return { ok: true, found: false, file, stageId: stageId || null };
+        try {
+          const doc = JSON.parse(readFileSync(file, 'utf8'));
+          if (!doc || !doc.scene || typeof doc.scene !== 'object' || !Array.isArray(doc.scene.objects)) {
+            return { ok: false, found: false, file, stageId: stageId || null, error: '场景文档结构不合法' };
+          }
+          return { ok: true, found: true, file, stageId: stageId || null, savedAt: Number(doc.savedAt) || 0, scene: doc.scene };
+        } catch (e) {
+          return { ok: false, found: false, file, stageId: stageId || null, error: '读取失败: ' + String((e && e.message) || e) };
+        }
+      },
       async directorStageBrief(args) {
         const projectId = String((args && args.projectId) || '');
         const brief = String((args && args.brief) || '').trim();
