@@ -213,6 +213,7 @@ if (cntAll && Number(cntAll) > 0) {
     'docs(actor)',
     'docs(3dbox)',
     'docs(canvas)',
+    'docs(provider)',
     'chore(test)',
     'test(IC-07)',
     'fix(OBS-1)',
