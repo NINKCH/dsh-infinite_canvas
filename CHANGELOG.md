@@ -7,6 +7,29 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **Custom media providers as AI-generated single-file adapters.** A provider
+  is now one `.js` file with literal `id/label/fields/models` metadata plus
+  `generateImage(ctx, req)` / `generateVideo(ctx, req)` implementations; it can
+  describe arbitrary submit/poll/upload protocols that the built-in
+  OpenAI/Seedance/MiniMax paths cannot. Adapters are validated and executed in
+  a Host `node:vm` sandbox (no imports, no `require`/`process`/`fs`, network via
+  `ctx.fetch`), stored under `~/.dsh/infinite-canvas/providers/`, and can be
+  installed directly by the native chat through the new
+  `canvas_provider_guide/list/validate/save/get/delete` tools plus the bundled
+  `canvas-provider` skill — no separate AI dialog. Models declare capabilities
+  (ratios/sizes/durations/resolutions/reference limits) and per-model config
+  fields; the settings page lists adapters, edits their source, collects
+  provider config (API keys) and exposes model refs as
+  `ext:<providerId>|<modelId>` in image/video nodes.
+- **Image nodes: a full ratio picker plus custom ratios.** The image-node
+  ratio menu now offers 15 canonical ratios (wide → tall: 21:9, 2:1, 16:9,
+  16:10, 3:2, 4:3, 5:4, 1:1, 4:5, 3:4, 2:3, 10:16, 9:16, 9:21, 1:2) and a
+  custom input that accepts `3:2`, `16：10`, `16x9`, `1920x1080` or
+  `2.35:1`, snapping large inputs to a canonical ratio (`1920x1080 → 16:9`)
+  and limiting the aspect to 1:10–10:1. Video and final-cut nodes keep the
+  original six vendor-friendly ratios. The host's asset-size inference uses
+  the same 15-ratio catalogue, so old 3:2 / 16:10 assets keep their exact
+  node geometry.
 - **AI actors: full-screen game-style character creation screen.** Clicking
   an actor card now opens a full-viewport creator (dark studio theme)
   instead of a form modal: a left icon rail with five categories (look /
@@ -248,6 +271,14 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   to the space below that bar instead of 92vh / 90vh.
 
 ### Fixed
+- **Storyboard generation no longer dies with `zh is not defined`.** The
+  combat geometry check added with the combat-causality work referenced a
+  locale flag that was never declared in `genStoryboardNode`. Every storyboard
+  run (default combat mode `auto`) therefore failed *after* the model returned
+  and before the shots were saved, discarding the generated storyboard and
+  leaving the node on "No shots yet" with the raw ReferenceError in red. The
+  flag is now declared in scope, and the combat regression suite pins the
+  declaration order so the check cannot be re-added without it.
 - **Actor library crash fixed** (`ACTOR_PRESET_H_CLIENT is not defined`):
   the legacy-spec height table was dropped during the editor rewrite while
   the spec-derivation helper still referenced it. Restored and pinned by a
