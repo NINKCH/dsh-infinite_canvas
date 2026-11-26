@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = readFileSync(path.join(ROOT, 'client.js'), 'utf8');
+const hostSrc = readFileSync(path.join(ROOT, 'index.js'), 'utf8');
 const errs = [];
 const ok = (c, m) => { if (!c) errs.push(m); };
 const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), m + '（实际：' + JSON.stringify(a) + '，期望：' + JSON.stringify(b) + '）');
@@ -124,8 +125,13 @@ plugin.apply({ effect(fn) { fn(); }, locale: { register: noop, subscribe: () => 
 const NODES = sandbox.window.__DSH_IC_NODES__;
 const LAYOUT = sandbox.window.__DSH_IC_LAYOUT__;
 const SYNC = sandbox.window.__DSH_IC_SYNC__;
+const PROVIDERS = sandbox.window.__DSH_IC_PROVIDERS__;
 if (!NODES || !LAYOUT || !SYNC) {
   console.error('✗ 未暴露 __DSH_IC_NODES__ / __DSH_IC_LAYOUT__ / __DSH_IC_SYNC__（冒烟缝隙被移除？）');
+  process.exit(1);
+}
+if (!PROVIDERS) {
+  console.error('✗ 未暴露 __DSH_IC_PROVIDERS__（自定义供应商接线缝隙被移除？）');
   process.exit(1);
 }
 
@@ -343,12 +349,21 @@ const barsOn = () => HDR() + FOOT();
   ok(wide.w <= LAYOUT.MEDIA_MAX_LONG, '21:9 节点宽（= 预览宽）必须 ≤ 800（实际 ' + wide.w + '）');
   ok(wide.h === LAYOUT.sizeForRatio('21:9').h + barsOn(), '21:9 节点高必须 = 预览高 + 固定栏高');
   // 每个比例：预览盒宽高比误差 ≤1%（盒比 == 媒体比）
-  for (const r of ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']) {
-    const sz = LAYOUT.nodeSizeForRatio(r, { hasFooter: true });
-    const pvAspect = sz.w / (sz.h - barsOn());
-    const want = LAYOUT.ratioAspect(r);
-    ok(Math.abs(pvAspect - want) / want <= 0.01, r + ' 的预览区盒比失真：' + pvAspect + ' vs ' + want);
+  const IMG_RATIOS = LAYOUT.IMAGE_RATIOS;
+  ok(Array.isArray(IMG_RATIOS), '缺少 IMAGE_RATIOS 测试缝隙（图片比例档无法回归）');
+  if (Array.isArray(IMG_RATIOS)) {
+    eq(IMG_RATIOS.length, 15, '图片比例应为 15 个');
+    for (const r of ['3:2', '2:3', '5:4', '4:5', '16:10', '10:16', '2:1', '1:2', '9:21']) {
+      ok(IMG_RATIOS.includes(r), '图片比例缺少 ' + r);
+    }
+    for (const r of IMG_RATIOS) {
+      const sz = LAYOUT.nodeSizeForRatio(r, { hasFooter: true });
+      const pvAspect = sz.w / (sz.h - barsOn());
+      const want = LAYOUT.ratioAspect(r);
+      ok(Math.abs(pvAspect - want) / want <= 0.01, r + ' 的预览区盒比失真：' + pvAspect + ' vs ' + want);
+    }
   }
+  eq(LAYOUT.VIDEO_RATIOS, ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'], '视频/成片比例应保持原 6 个');
 }
 
 // ============================================================
@@ -395,6 +410,61 @@ const barsOn = () => HDR() + FOOT();
   ok(JSON.stringify(doc) === once, '第三次归一仍必须一致（幂等）');
   eq(LAYOUT.ratioFromDims(1080, 1920), '9:16', '1080×1920 → 9:16');
   eq(LAYOUT.ratioFromDims(1024, 576), '16:9', '1024×576 → 16:9（吸附到 16:9 档）');
+  eq(LAYOUT.ratioFromDims(1600, 1000), '16:10', '1600×1000 → 16:10（新增档）');
+  eq(LAYOUT.ratioFromDims(1500, 1000), '3:2', '1500×1000 → 3:2（新增档）');
+
+  // 自定义比例：归一化 / 大尺寸约分 / 全角冒号 / x 分隔 / 合法性边界
+  const norm = LAYOUT.normalizeRatioInput;
+  ok(typeof norm === 'function', '缺少 normalizeRatioInput 测试缝隙（自定义比例无法回归）');
+  if (typeof norm === 'function') {
+    eq(norm('3:2'), { ok: true, value: '3:2' }, '自定义 3:2');
+    eq(norm(' 16：10 '), { ok: true, value: '16:10' }, '全角冒号 + 空格归一为 16:10');
+    eq(norm('16x9'), { ok: true, value: '16:9' }, 'x 分隔归一为 16:9');
+    eq(norm('1920x1080'), { ok: true, value: '16:9' }, '大尺寸自动约分为 16:9');
+    eq(norm('1.5:1'), { ok: true, value: '3:2' }, '小数吸附到 3:2');
+    eq(norm('2.35:1'), { ok: true, value: '2.35:1' }, '宽银幕小数保留 2.35:1');
+    for (const bad of ['', 'abc', '0:1', '1:0', '-1:2', '100:1', '1:100']) {
+      ok(norm(bad).ok === false, '非法比例 ' + JSON.stringify(bad) + ' 必须拒绝');
+    }
+  }
+
+  // 宿主与客户端的已知比例表必须逐字同步（否则旧资产尺寸/自定义比例两端推断分叉）
+  const hostRatiosM = /const RATIOS = (\[[^\]]*\]);/.exec(hostSrc);
+  ok(!!hostRatiosM, 'host index.js 缺少 RATIOS 常量');
+  if (hostRatiosM) {
+    const hostRatios = JSON.parse(hostRatiosM[1].replace(/'/g, '"'));
+    eq(hostRatios, LAYOUT.IMAGE_RATIOS, 'host RATIOS 与 client IMAGE_RATIOS 必须同步');
+  }
+}
+
+// ============================================================
+// 2b) 自定义供应商（AI 适配器）客户端接线：扁平化/解析/缓存
+// ============================================================
+{
+  const image = {
+    ref: 'ext:demo|img', providerId: 'ext:demo', providerName: 'Demo', providerLabel: 'Demo',
+    modelId: 'img', model: 'img', modelLabel: '图片模型', adapterId: 'demo', adapterModelId: 'img',
+    adapterRevision: 'r1', capabilities: { type: 'image', ratios: ['1:1'] },
+    fields: [{ key: 'style', label: '风格', type: 'select', options: ['a'] }], providerFields: [],
+  };
+  const video = {
+    ref: 'ext:demo|vid', providerId: 'ext:demo', providerName: 'Demo', providerLabel: 'Demo',
+    modelId: 'vid', model: 'vid', modelLabel: '视频模型', adapterId: 'demo', adapterModelId: 'vid',
+    adapterRevision: 'r1', capabilities: { type: 'video', durations: [5] },
+    fields: [], providerFields: [],
+  };
+  PROVIDERS.setCacheForTest({ providers: [{ id: 'demo', label: 'Demo' }], image: [image], video: [video] });
+  const s = { imageProviders: [], videoProviders: [] };
+  const imgs = PROVIDERS.flattenImageModels(s);
+  const vids = PROVIDERS.flattenVideoModels(s);
+  eq(imgs.length, 1, '自定义图片模型应进入图片模型下拉');
+  eq(imgs[0].ref, 'ext:demo|img', '自定义图片模型 ref');
+  eq(imgs[0].adapterId, 'demo', '自定义图片模型 adapterId');
+  eq(vids[0].ref, 'ext:demo|vid', '自定义视频模型 ref');
+  const cfg = PROVIDERS.resolveImageModelCfg({ imageProviders: [], imageStar: '' }, 'ext:demo|img');
+  ok(cfg && cfg.adapterId === 'demo', 'resolveImageModelCfg 应解析自定义模型');
+  ok(/function CustomProviderEditor/.test(src) && /customProviderConfigs/.test(src), '设置页缺少自定义适配器编辑器/配置存储');
+  PROVIDERS.setCacheForTest(null);
 }
 
 // ============================================================
@@ -472,6 +542,12 @@ const barsOn = () => HDR() + FOOT();
   ok(/function commitGenResult[\s\S]*?nodeSizeForRatio\(mediaRatioOf\(nd\), \{ hasFooter: true \}\)/.test(src), '生成完成后没有按「预览 + 标题栏 + 操作栏」设置节点外框');
   ok(/function normalizeMediaNodeSize[\s\S]*?nodeSizeForRatio\(ratio, \{ hasFooter \}\)/.test(src), '加载旧文档时没有按记录比例重算媒体外框');
   ok(/const sz = nodeSizeForRatio\(v, \{ hasFooter: mediaHasFooter\(nd\) \}\)/.test(src), '改比例时没有按「预览 + 固定栏」重排媒体外框');
+  // 图片比例：完整档 + 自定义输入；视频/成片仍走原 6 档
+  ok(/const ratioBase = \(customCaps && Array\.isArray\(customCaps\.ratios\)/.test(src) && /const ratioOpts = ratioList\.map/.test(src), '比例选项没有按节点类型/自定义模型能力分流');
+  ok(/parseCustom: isImage \? normalizeRatioInput : undefined/.test(src), '图片比例下拉未接自定义解析器');
+  ok(/customPlaceholder: T\('customRatioPh'\)/.test(src), '图片比例下拉缺少自定义输入占位提示');
+  ok(/const customCaps = \(modelCfg && modelCfg\.adapterId\)/.test(src), '生成面板未读取自定义适配器能力声明');
+  ok(/customProviderRun\('image'/.test(src) && /customProviderRun\('video'/.test(src), '图片/视频生成未接入自定义供应商分支');
 }
 
 // ============================================================

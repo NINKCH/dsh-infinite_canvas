@@ -41,6 +41,7 @@
     "client.js",
     "production.js",
     "actor-spec.js",
+    "provider-adapters.js",
     "shot-segments.js",
     "icon.svg",
     "cordis.patch.yml",

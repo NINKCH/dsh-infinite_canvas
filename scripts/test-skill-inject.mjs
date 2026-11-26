@@ -423,11 +423,12 @@ try {
   ok(p.name === 'dsh-infinite-canvas', '技能提供方 name 应为 dsh-infinite-canvas');
   const list = await p.list();
   const names = (list || []).map((c) => c.name).sort();
-  ok(names.join(',') === 'canvas-craft,canvas-director,canvas-layout,canvas-studio,director-workshop', `技能目录应可枚举出五份内置技能（四件套 + 导演工作坊），实际 ${names.join(',')}`);
+  ok(names.join(',') === 'canvas-craft,canvas-director,canvas-layout,canvas-provider,canvas-studio,director-workshop', `技能目录应可枚举出六份内置技能（四件套 + 导演工作坊 + 供应商适配器），实际 ${names.join(',')}`);
   const need = {
     'canvas-craft': ['六要素', '大特写', '冲撞点', '起点', '调度'],
     'canvas-studio': ['大特写', '调度', '六要素', 'canvas_update_bible', '禁止调用 ask_user_question', 'canvas_auto_start'],
     'canvas-layout': ['一类型一列', '绝不重叠'],
+    'canvas-provider': ['module.exports', 'generateImage', 'generateVideo', 'canvas_provider_validate'],
     'director-workshop': ['导演', '启动仪式'],
   };
   for (const cand of list || []) {
@@ -454,7 +455,7 @@ if (errs.length) {
 console.log('✓ 技能注入 + 快捷键契约通过：');
 console.log('  · 硬规则来源：canvas-craft 技能正文（六要素 / 大特写 / motion 公式 / 冲撞点 / 因果钩子 / 术语 / 四要素）');
 console.log('  · 分镜 JSON 输出字段未改动（timeBeats / camera / vfx / negative 齐备）');
-console.log('  · Host 技能目录可枚举 4 份内置技能（modelInvocable，正文含新规则）');
+console.log('  · Host 技能目录可枚举 6 份内置技能（modelInvocable，正文含新规则）');
 console.log('  · 快捷键 ' + (process.env.IC_SKILL_ID || 'infinite-canvas.skill') + '：Ctrl/⌘+Shift+K，目录可见、浮层可见、动作把技能全文送进剪贴板');
 console.log('  · 方案 A：专家层已移除（人设 / 注册表 / 下拉全部不存在）；剧本与分镜统一走 canvas-craft + 技能包切片');
 process.exit(0);

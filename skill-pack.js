@@ -134,12 +134,13 @@ function kindLabel(kind, zh) {
   return m[kind] || kind;
 }
 
-/** 给 canvas_list_skills 用的技能清单（4 份内置技能 + 何时用）。 */
+/** 给 canvas_list_skills 用的技能清单（内置技能 + 何时用）。 */
 export const SKILL_CATALOG = [
   { name: 'canvas-studio', when: '任何时候先读：建项目 / 写节点 / 触发生成 / 查状态' },
   { name: 'canvas-craft', when: '写剧本或拆分镜前：剧本四要素、分镜六要素、提示词规范' },
   { name: 'canvas-layout', when: '批量建节点前：一类型一列、绝不重叠' },
   { name: 'canvas-director', when: '写任何提示词前：导演透镜 / 题材 / 规格 / 影调 / 运镜，先用 canvas_skill_pack 取切片' },
+  { name: 'canvas-provider', when: '接入/修改自定义图片·视频供应商时：用 canvas_provider_guide 读适配器规范，原生对话生成单文件 JS 适配器' },
 ];
 
 /** 层清单的可读渲染（canvas_list_skills 的正文）。 */
