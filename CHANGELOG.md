@@ -6,6 +6,31 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+### Added
+- **Seedance native audio references.** The Ark Seedance `content[]` path now
+  accepts character voice references as `audio_url` items with
+  `role: reference_audio`; MP3 `audio/mpeg` data URLs are normalized to the
+  `audio/mp3` form used by the API.
+
+### Changed
+- **First frame + voice reference on Seedance.** When a first frame and
+  reference audio are both present, the first frame is downgraded to a
+  reference image (the two modes are mutually exclusive) and a node warning
+  explains the downgrade.
+
+### Fixed
+- **Seedance silently dropped character voice references (issue #9).**
+  `seedanceVideo()` never read `opts.audioRefs`, so voice references from the
+  series bible or `@character` mentions were ignored with no warning. It now
+  sends up to three audio references and forces `generate_audio: true` when
+  any are present; encoding failures and over-limit truncation are surfaced
+  as node warnings.
+
+### Internal
+- `test-vendor-detect` now covers the Seedance audio item shape, MIME
+  normalization, the three-item cap, `generate_audio`, and the first-frame
+  downgrade guard.
+
 ## [0.21.3] — 2026-11-23
 
 ### Added

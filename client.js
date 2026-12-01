@@ -7970,6 +7970,19 @@ function queueThumb(assetId) {
       parts.push('除 [图1] 用于衔接外，各实体外观须与对应参考图一致');
       return '（' + parts.join('；') + '）';
     }
+    /** Seedance 原生 content[] 的音频参考项：与 H3/三宝路径同口径（audio_url + reference_audio）。
+     *  单独成纯函数，避免原生路径再次漏发（issue #9）。 */
+    function seedanceAudioRefItems(dataUrls) {
+      return (Array.isArray(dataUrls) ? dataUrls : [])
+        .filter((u) => typeof u === 'string' && u)
+        .map((raw) => {
+          // 方舟 Base64 数据 URI 的音频格式写 mp3/wav；浏览器 Blob 常见 MIME 是 audio/mpeg。
+          const url = String(raw)
+            .replace(/^data:audio\/mpeg;/i, 'data:audio/mp3;')
+            .replace(/^data:audio\/(?:x-wav|wave);/i, 'data:audio/wav;');
+          return { type: 'audio_url', audio_url: { url }, role: 'reference_audio' };
+        });
+    }
     /** 火山方舟 Seedance 官方协议：创建任务 → 轮询 → 下载（支持首帧 + 最多 4 张参考图）。 */
     async function seedanceVideo(prompt, frameBlob, refs, s, opts) {
       if (!s.url) throw new Error('未配置视频 API');
@@ -7994,10 +8007,15 @@ function queueThumb(assetId) {
           return await relayVideoContentFallback(gw + '/video/generations', gwText, frameBlob, o, s, headers);
         }
       }
-      // first_frame 与 reference_image 互斥（网关 400）。跨镜衔接（尾帧+参考图同连）→
-      // 首帧降级为第一张衔接参考图：全部按 reference_image 传、提示词按序标注、比例不锁 adaptive
+      // first_frame 与 reference_image/参考音频互斥（网关 400）。跨镜衔接（尾帧+参考图同连）→
+      // 首帧降级为第一张衔接参考图：全部按 reference_image 传、提示词按序标注、比例不锁 adaptive。
+      // 仅有首帧 + 角色音色参考时同样降级：方舟「首帧」与「多模态参考（含音频）」是互斥场景。
       const rawRefs = o.hardFrame ? [] : (refs || []).slice(0, 8);
-      const downgrade = Boolean(frameBlob && rawRefs.length);
+      const audioRefs = Array.isArray(o.audioRefs) ? o.audioRefs.slice(0, 3) : [];
+      const downgrade = Boolean(frameBlob && (rawRefs.length || audioRefs.length));
+      if (frameBlob && audioRefs.length && !rawRefs.length && o.warn) {
+        o.warn('Seedance 不支持首帧与参考音频混用：首帧已降级为参考图，保留音色参考');
+      }
       const refBlobs = downgrade ? [frameBlob].concat(rawRefs) : rawRefs;
       let text = prompt;
       if (downgrade) {
@@ -8008,6 +8026,14 @@ function queueThumb(assetId) {
       const content = [{ type: 'text', text }];
       if (frameBlob && !downgrade) content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(frameBlob) }, role: 'first_frame' });
       for (const b of refBlobs) content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(b) }, role: 'reference_image' });
+      // 角色音色参考：与 H3/三宝/网关同口径（audio_url + reference_audio）。
+      // o.audioRefs 是 Blob[]（generateVideo 已按 @引用/设定集收集）；原生路径最多 3 条。
+      const audioDataUrls = [];
+      for (const a of audioRefs) {
+        try { audioDataUrls.push(await blobToDataUrl(a)); }
+        catch { if (o.warn) o.warn('参考音频编码失败，已跳过该段（音色参考可能不完整）'); }
+      }
+      content.push(...seedanceAudioRefItems(audioDataUrls));
       const body = {
         model: s.model,
         content,
@@ -8015,8 +8041,8 @@ function queueThumb(assetId) {
         resolution: (o.resolution || '720P').toLowerCase(),
         watermark: s.watermark === true,
         // generate_audio 官方默认 true（2.5/2.0 系列）——仅在用户勾选时显式发送 true；不发送时用厂商默认，
-        // 避免"未勾选就被静默静音"（透传原则：厂商默认优先）
-        ...(s.generateAudio === true ? { generate_audio: true } : {}),
+        // 避免"未勾选就被静默静音"（透传原则：厂商默认优先）。有音频参考时必须显式 true，否则参考无意义。
+        ...((s.generateAudio === true || audioRefs.length > 0) ? { generate_audio: true } : {}),
       };
       try { const extra = parseExtraParams(s.extra); if (extra) Object.assign(body, extra); } catch (e) { throw new Error('视频 API 扩展参数配置有误：' + ((e && e.message) || e)); }
       body.ratio = (frameBlob && !downgrade) ? 'adaptive' : (o.ratio || '16:9');
@@ -9174,7 +9200,7 @@ function queueThumb(assetId) {
       // 6789：seedance2.5 系 30 图、其余 9 图（api6789ImageCap 按模型取精确值，此处按保守 9 告警）
       api6789: { img: 9 },
       openai: { img: 8 },
-      seedance: { img: 8 },
+      seedance: { img: 8, audio: 3 },
       // img:0 = 该厂商的协议**没有任何实体参考图入口**（已核对各自 runner：只收首帧/提示词）——
       // 曾误标 img:1：恰 1 张时静默弃用不告警，≥2 张时告警"用前 1 张"实际 0 张，全部误导
       kling: { img: 0 }, vidu: { img: 0 }, runway: { img: 0 }, veo: { img: 0 },
@@ -27009,7 +27035,7 @@ const DIRECTOR_KEY_HELP = [
           // IC-04：参考图上传三件套的纯函数出口（供 scripts/test-image-upload.mjs 直接断言）
           window.__DSH_IC_IMGREF__ = { rawImageDims, sniffImageEncoding, registerReferenceAsset };
           // IC-03：视频厂商识别/前缀归一化的纯函数出口（供 scripts/test-vendor-detect.mjs 直接断言）
-          window.__DSH_IC_VENDOR__ = { detectVideoVendor, gatewayPrefixFor, wanEndpoints, vendorBase, VIDEO_REF_CAPS, needsSimpleMediaRetry, buildSimpleMediaRetryBody, wanTaskIdOf, wanStatusOf, wanPollState, buildSanbaoVideoBody, sanbaoTaskIdOf, sanbaoPollState, needsSanbaoMediaRetry, retryableDownloadError, downloadVideoWithRetry, SANBAO_DOWNLOAD_RETRY_MS, SANBAO_DOWNLOAD_RETRY_STEP_MS, buildSanbaoImageBody, sanbaoImageResultOf, sanbaoImagePollState, bibleStyleAnchor, build6789VideoBody, api6789SizeOf, api6789ImageCap, api6789TaskIdOf, api6789StatusOf, api6789VideoUrlOf, api6789ErrorOf, api6789PollState, needs6789MediaHint };
+          window.__DSH_IC_VENDOR__ = { detectVideoVendor, gatewayPrefixFor, wanEndpoints, vendorBase, VIDEO_REF_CAPS, seedanceAudioRefItems, needsSimpleMediaRetry, buildSimpleMediaRetryBody, wanTaskIdOf, wanStatusOf, wanPollState, buildSanbaoVideoBody, sanbaoTaskIdOf, sanbaoPollState, needsSanbaoMediaRetry, retryableDownloadError, downloadVideoWithRetry, SANBAO_DOWNLOAD_RETRY_MS, SANBAO_DOWNLOAD_RETRY_STEP_MS, buildSanbaoImageBody, sanbaoImageResultOf, sanbaoImagePollState, bibleStyleAnchor, build6789VideoBody, api6789SizeOf, api6789ImageCap, api6789TaskIdOf, api6789StatusOf, api6789VideoUrlOf, api6789ErrorOf, api6789PollState, needs6789MediaHint };
           // 按镜头切段（分段生成本身就是最容易出错的地方）：规划器 + 强弱模型分流 + 节点段区间解析
           // 供 scripts/test-segment-plan.mjs 直接断言
           window.__DSH_IC_SEGMENT__ = { planShotSegments, isCutPoint, segmentNeedsHardFrame, videoSegmentOf, shotContinuityPlan, detectCombatScene, shotIsCombat, combatContractAddendum, combatCausalityText, validateCombatGeometry, COMBAT_ACTION_LEXICON, detectMovementScene, movementContractAddendum, MOVEMENT_ACTION_LEXICON };
