@@ -126,7 +126,8 @@ module.exports = {
 - `prompt`：完整提示词；
 - `refs`：参考素材描述数组，`[{ assetId, name, mimeType, role }]`；需要字节时用 `await ctx.asset(ref.assetId)`；
 - `firstFrame` / `lastFrame`：可选，`{ mimeType, data }`（base64）；
-- `audioRefs`：可选，音频参考描述数组；
+- `audioRefs`：可选，音频参考描述数组，`[{ assetId, name, mimeType }]`；
+- `videoRefs`：可选，视频参考数组，`[{ assetId, name, mimeType, url }]`；本地素材用 `ctx.asset(assetId)` 取字节，公网素材直接用 `url`；
 - `ratio`、`size`、`quality`、`duration`、`resolution`、`n`：画布公共参数；
 - `extra`：模型级字段值（`models[].fields` 的默认值 + 节点上的填写值）。
 

@@ -7,12 +7,32 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **Video references end to end (P1).** Video nodes now expose a dedicated
+  **Reference video** input port next to the first-frame port. References are
+  collected as blobs (wired local assets) or public URLs (node field or
+  `video_urls` extra param), capped per vendor, and sent as Ark `video_url`,
+  MiniMax H3 `video_url`, or Wan `reference_video` media items. A node warning
+  states when a vendor only accepts public URLs and a local clip was skipped.
+- **Per-vendor reference matrix (P2).** New `videoRefCapsFor(vendor, model)`
+  keeps the capability table model-aware. Officially supported paths added:
+  Vidu `reference2video` (1-7 images), Runway Hailuo 3 reference images +
+  `referenceAudio` and Kling O3/Kling 3 `references` (up to 7), Veo 3.1
+  `referenceImages` (3 assets, 8-second rule), PixVerse Fusion
+  `image_references` via img_id uploads (≤7, ≤3 on v4.5/v5), and MiniMax
+  S2V-01 `subject_reference` (1 image). Kling 2.6 and Luma stay at 0 with
+  explicit warnings instead of silent drops.
 - **Seedance native audio references.** The Ark Seedance `content[]` path now
   accepts character voice references as `audio_url` items with
   `role: reference_audio`; MP3 `audio/mpeg` data URLs are normalized to the
   `audio/mp3` form used by the API.
 
 ### Changed
+- **First frame + voice/reference video on Seedance and Wan.** When a first
+  frame and a reference audio/video are both present, the first frame is
+  downgraded to a reference image (the modes are mutually exclusive) and a node
+  warning explains the downgrade. MiniMax H3, Vidu, Veo, Runway Hailuo 3 and
+  PixVerse follow the same "reference wins, first frame becomes a reference"
+  rule where their API has no independent first-frame slot.
 - **First frame + voice reference on Seedance.** When a first frame and
   reference audio are both present, the first frame is downgraded to a
   reference image (the two modes are mutually exclusive) and a node warning

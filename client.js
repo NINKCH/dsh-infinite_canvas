@@ -78,7 +78,7 @@ function revealCanvasInRight() {
       },
       'video': {
         // 合并类型：旧的「视频生成」与「视频资产」两种节点归一到这里。
-        inputs: [{ id: 'prompt', kind: 'text' }, { id: 'frame', kind: 'image' }, { id: 'ref', kind: 'image' }],
+        inputs: [{ id: 'prompt', kind: 'text' }, { id: 'frame', kind: 'image' }, { id: 'ref', kind: 'image' }, { id: 'vref', kind: 'video' }],
         // last = 真·最后一帧（画面结尾）；tailpick = 续帧接力的最佳选帧（动作进行中/清晰/不抖）
         outputs: [{ id: 'out', kind: 'video' }, { id: 'tailpick', kind: 'image' }, { id: 'last', kind: 'image' }],
       },
@@ -327,7 +327,7 @@ function revealCanvasInRight() {
       return null;
     }
     // 允许多条入线的输入端口（参考图类），其余输入端口保持单线
-    const MULTI_INPUT_PORTS = new Set(['ref', 'char', 'scene', 'prop', 'audio']);
+    const MULTI_INPUT_PORTS = new Set(['ref', 'vref', 'char', 'scene', 'prop', 'audio']);
     // 分镜端口期望的资产分类（仅用于连接时的非阻断提示）
     const PORT_CATEGORY = { char: 'character', scene: 'scene', prop: 'prop' };
     const CATEGORIES = ['character', 'scene', 'prop', 'script', 'storyboard', 'audio', 'finalcut', 'general'];
@@ -635,7 +635,7 @@ function revealCanvasInRight() {
       'videoCost': '预计 ¥{cost}（{price}/秒）',
       'videoNoPrice': '未配置视频单价',
       'videoRefCapWarn': '参考图 {n} 张超过 {vendor} 上限 {cap} 张，本次只会用前 {cap} 张',
-      'videoNoRefVendor': '{vendor} 不支持实体参考图，本次将忽略 {n} 张参考图',
+      'videoNoRefVendor': '{vendor} 当前模型不支持实体参考图，本次将忽略 {n} 张参考图',
       'videoCharPick': '从设定集加角色参考',
       'videoCharNoAssets': '该角色还没有参考图资产',
       'videoCharAdded': '已加 {n} 张角色参考',
@@ -1039,9 +1039,12 @@ function revealCanvasInRight() {
       'composerTextNoGen': '文本节点：内容即时保存，无需生成',
       'extraParamsPh': '扩展参数 JSON，如 {"use_context_ir":true}',
       'extraParamsHint': '节点级扩展参数：合并进供应商扩展参数，节点值优先',
+      'videoRefUrlsPh': '参考视频公网 URL（多个用空格/换行分隔，可留空）',
+      'videoRefUrlsHint': '仅 Seedance / Wan 需要公网 http(s) 视频 URL；本地视频请连「参考视频」端口（MiniMax H3 可直传本地视频）',
       'portPrompt': '提示词',
       'portRef': '参考图',
       'portFrame': '首帧',
+      'portVRef': '参考视频',
       'portIn': '输入',
       'portOut': '输出',
       'textPlaceholder': '输入文本内容，作为下游节点的提示词…',
@@ -1980,7 +1983,7 @@ function revealCanvasInRight() {
       'videoCost': 'Est. ¥{cost} ({price}/s)',
       'videoNoPrice': 'No video unit price configured',
       'videoRefCapWarn': '{n} reference images exceed {vendor} cap of {cap}; only the first {cap} will be used',
-      'videoNoRefVendor': '{vendor} does not accept entity references; {n} reference images will be ignored',
+      'videoNoRefVendor': '{vendor} does not accept entity references in the current model; {n} reference images will be ignored',
       'videoCharPick': 'Add character refs from bible',
       'videoCharNoAssets': 'This character has no reference assets yet',
       'videoCharAdded': 'Added {n} character refs',
@@ -2384,9 +2387,12 @@ function revealCanvasInRight() {
       'composerTextNoGen': 'Text node: content saves live, nothing to generate',
       'extraParamsPh': 'Extra params JSON, e.g. {"use_context_ir":true}',
       'extraParamsHint': 'Node-level extra params merged into the provider payload; node value wins',
+      'videoRefUrlsPh': 'Public reference video URLs (space/newline separated, optional)',
+      'videoRefUrlsHint': 'Seedance / Wan require public http(s) video URLs; wire local videos to the Reference video port (MiniMax H3 accepts local uploads)',
       'portPrompt': 'prompt',
       'portRef': 'ref',
       'portFrame': 'first frame',
+      'portVRef': 'Reference video',
       'portIn': 'in',
       'portOut': 'out',
       'textPlaceholder': 'Type text used as prompt by downstream nodes…',
@@ -6455,6 +6461,25 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
      *  参考图是用户显式决策，自动追加会造成"只连 6 张却按 9 张报厂商超限"（两处统计口径打架）。
      *  @引用只负责两件事：① 注入设定集**文字**（外观/声音，见 entityBibleBlock）② 提供声音参考资产。
      *  唯一事实源：连线 + refOrder（面板角标 [图N]、提示词绑定与厂商上送都用这同一份列表）。 */
+    /** 节点上的参考视频公网 URL：data.videoRefUrls（数组或多行字符串）+ 扩展参数 video_urls。
+     *  Ark/Wan 官方只收公网 http(s) URL；本地视频走 vref 端口，由各 runner 决定能否直传。 */
+    function videoRefUrlList(data) {
+      const d = data || {};
+      const out = [];
+      const add = (u) => {
+        const s = String(u || '').trim();
+        if (/^https?:\/\//i.test(s) && !out.includes(s)) out.push(s);
+      };
+      const raw = d.videoRefUrls;
+      if (Array.isArray(raw)) for (const u of raw) add(u);
+      else String(raw || '').split(/[\r\n,，\s]+/).forEach(add);
+      try {
+        const ex = parseExtraParams(d.vidExtra);
+        const arr = ex && (ex.video_urls || ex.videoUrls || ex.videos);
+        if (Array.isArray(arr)) for (const u of arr) add(u);
+      } catch { /* 扩展参数非法时忽略，提交时会显式报错 */ }
+      return out;
+    }
     async function collectRefs(n, prompt, bible) {
       const out = [];
       const edges = S.graph.edges.filter((x) => x.toNode === n.id && x.toPort === 'ref');
@@ -6482,7 +6507,23 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
           if (blob) audioBlobs.push({ blob, name: (rec && rec.name) || r.name, entity: r.entity, assetId: r.assetId });
         } catch { /* 忽略 */ }
       }
-      return { refs: out, entities: bundle.entities, audioBlobs };
+      // 参考视频：① 显式 vref 连线（本地视频资产）② 节点上的公网视频 URL（Ark/Wan 只认公网 URL）。
+      // 本地视频是否需要上传由各 runner 判断；采集层不做隐式上传。
+      const videoBlobs = [];
+      const vrefEdges = S.graph.edges.filter((x) => x.toNode === n.id && x.toPort === 'vref');
+      for (const e of vrefEdges) {
+        const src = S.graph.nodes[e.fromNode];
+        if (!src) continue;
+        const aid = servedAssetId(src, e.fromPort);
+        if (!aid) continue;
+        try {
+          const rec = await idbGet(aid);
+          const blob = await assetBlob(aid);
+          if (blob) videoBlobs.push({ assetId: aid, blob, name: (rec && rec.name) || '', category: (rec && rec.category) || 'general', source: 'wired' });
+        } catch { /* 单个失败不影响其余 */ }
+      }
+      const videoUrls = videoRefUrlList(n.data);
+      return { refs: out, videoBlobs, videoUrls, entities: bundle.entities, audioBlobs };
     }
 
     function outLangLine() {
@@ -7983,6 +8024,28 @@ function queueThumb(assetId) {
           return { type: 'audio_url', audio_url: { url }, role: 'reference_audio' };
         });
     }
+    /** 参考视频提示：视频不作为 [图N] 绑定（参考图列表只属于图片），单独按 [视频N] 标注。 */
+    function videoMediaNote(names) {
+      const list = (Array.isArray(names) ? names : []).map((x) => String(x || '').trim()).filter(Boolean);
+      if (!list.length) return '';
+      return '（参考视频：' + list.map((n, i) => '[视频' + (i + 1) + '] ' + (n || '视频' + (i + 1))).join('、')
+        + '；请参考其动作/镜头/风格）';
+    }
+    /** 视频参考项的统一组装。Ark/Wan 官方 video_url 只收公网 URL；MiniMax H3 还接受 data:video 数据 URI。 */
+    function videoRefItems(urls, flavor, allowData) {
+      const out = [];
+      for (const raw of (Array.isArray(urls) ? urls : [])) {
+        const url = String(raw || '').trim();
+        if (!url) continue;
+        if (!/^https?:\/\//i.test(url) && !(allowData && /^data:video\//i.test(url))) continue;
+        if (flavor === 'wan') out.push({ type: 'reference_video', url });
+        else out.push({ type: 'video_url', video_url: { url }, role: 'reference_video' });
+      }
+      return out;
+    }
+    function seedanceVideoRefItems(urls) { return videoRefItems(urls, 'seedance', false); }
+    function minimaxV2VideoRefItems(urls) { return videoRefItems(urls, 'minimax', true); }
+    function wanVideoRefMedia(urls) { return videoRefItems(urls, 'wan', false); }
     /** 火山方舟 Seedance 官方协议：创建任务 → 轮询 → 下载（支持首帧 + 最多 4 张参考图）。 */
     async function seedanceVideo(prompt, frameBlob, refs, s, opts) {
       if (!s.url) throw new Error('未配置视频 API');
@@ -8012,9 +8075,15 @@ function queueThumb(assetId) {
       // 仅有首帧 + 角色音色参考时同样降级：方舟「首帧」与「多模态参考（含音频）」是互斥场景。
       const rawRefs = o.hardFrame ? [] : (refs || []).slice(0, 8);
       const audioRefs = Array.isArray(o.audioRefs) ? o.audioRefs.slice(0, 3) : [];
-      const downgrade = Boolean(frameBlob && (rawRefs.length || audioRefs.length));
-      if (frameBlob && audioRefs.length && !rawRefs.length && o.warn) {
-        o.warn('Seedance 不支持首帧与参考音频混用：首帧已降级为参考图，保留音色参考');
+      const videoRefs = Array.isArray(o.videoRefs) ? o.videoRefs.slice(0, 3) : [];
+      const videoUrls = [];
+      for (const v of videoRefs) {
+        if (v && v.url && /^https?:\/\//i.test(v.url)) videoUrls.push(v.url);
+        else if (v && v.blob && o.warn) o.warn('Seedance 参考视频需要公网 URL：本地视频「' + (v.name || '') + '」未发送');
+      }
+      const downgrade = Boolean(frameBlob && (rawRefs.length || audioRefs.length || videoRefs.length));
+      if (frameBlob && (audioRefs.length || videoRefs.length) && !rawRefs.length && o.warn) {
+        o.warn('Seedance 不支持首帧与参考音频/视频混用：首帧已降级为参考图，保留多模态参考');
       }
       const refBlobs = downgrade ? [frameBlob].concat(rawRefs) : rawRefs;
       let text = prompt;
@@ -8034,6 +8103,7 @@ function queueThumb(assetId) {
         catch { if (o.warn) o.warn('参考音频编码失败，已跳过该段（音色参考可能不完整）'); }
       }
       content.push(...seedanceAudioRefItems(audioDataUrls));
+      content.push(...seedanceVideoRefItems(videoUrls));
       const body = {
         model: s.model,
         content,
@@ -8683,11 +8753,20 @@ function queueThumb(assetId) {
         //  · 媒体走 input.media[]：first_frame（≤1）/ reference_image（≤10），支持 Base64；首帧与参考图同传时
         //    首帧降级为首张参考图（与网关组合限制对齐，衔接说明前置）
         const rawRefs = o.hardFrame ? [] : (o.refs || []).slice(0, 10);
+        // 参考视频：Wan 3.0 官方 media.type=reference_video（最多 5 段），只收公网 URL（无 Base64 入口）
+        const videoUrls = [];
+        for (const v of (o.videoRefs || []).slice(0, 5)) {
+          if (v && v.url && /^https?:\/\//i.test(v.url)) videoUrls.push(v.url);
+          else if (v && v.blob && o.warn) o.warn('Wan 参考视频需要公网 URL：本地视频「' + (v.name || '') + '」未发送');
+        }
+        const videoRefs = wanVideoRefMedia(videoUrls);
+        const hasRefMedia = rawRefs.length > 0 || videoRefs.length > 0;
         let text = prompt;
-        if (frameBlob && rawRefs.length) text = videoRefNote(o.refNames) + '\n' + prompt;
+        if (frameBlob && hasRefMedia) text = videoRefNote(o.refNames) + '\n' + prompt;
         const media = [];
-        if (frameBlob) media.push({ type: rawRefs.length ? 'reference_image' : 'first_frame', url: await blobToDataUrlScaled(frameBlob) });
+        if (frameBlob) media.push({ type: hasRefMedia ? 'reference_image' : 'first_frame', url: await blobToDataUrlScaled(frameBlob) });
         for (const b of rawRefs) media.push({ type: 'reference_image', url: await blobToDataUrlScaled(b) });
+        media.push(...videoRefs);
         const body = {
           model: s.model || 'wan3.0-video',
           input: { prompt: text, ...(media.length ? { media } : {}) },
@@ -8904,16 +8983,25 @@ function queueThumb(assetId) {
           throw err;
         }
       },
-      // —— MiniMax 海螺：异步 task_id + query 接口 ——
+      // —— MiniMax 海螺：异步 task_id + query 接口；S2V-01 主体参考（1 张）——
       async minimax(prompt, frameBlob, s, o) {
         const base = vendorBase(s.url, VIDEO_VENDORS.minimax.base);
         const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (s.apiKey || '') };
+        const model = s.model || 'MiniMax-Hailuo-02';
+        const caps = videoRefCapsFor('minimax', model);
+        const refs = o.hardFrame ? [] : (o.refs || []);
+        const useSubject = caps.img > 0 && refs.length > 0; // 仅 S2V-01：单主体参考
         const body = {
-          model: s.model || 'MiniMax-Hailuo-02', prompt,
+          model, prompt,
           duration: Math.round(Number(o.duration)) || 6, // 官方为整数（2.3/02 在 768P 下 6 或 10，1080P 仅 6）
           resolution: String(o.resolution || '768P'), // 透传（官方枚举 512P/720P/768P/1080P，按模型×时长受限）
         };
-        if (frameBlob) body.first_frame_image = await blobToDataUrlScaled(frameBlob);
+        if (useSubject) {
+          body.subject_reference = [{ type: 'character', image: [await blobToDataUrlScaled(refs[0])] }];
+          if (frameBlob && o.warn) o.warn('MiniMax S2V-01 主体参考与首帧不可混用：首帧未发送，衔接以主体参考为准');
+        } else if (frameBlob) {
+          body.first_frame_image = await blobToDataUrlScaled(frameBlob);
+        }
         mergeExtra(body, s);
         const r1 = await fetchViaProxy(base + '/v1/video_generation', { headers, body, label: 'MiniMax 提交' });
         if (!r1.ok) throw new Error('MiniMax 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
@@ -8954,7 +9042,17 @@ function queueThumb(assetId) {
         // content[] 组装：H3 规则——首尾帧与参考素材不可混用；参考音频不能独立使用（必须伴随图/视频）
         const refs = o.hardFrame ? [] : (o.refs || []).slice(0, 9);
         const auds = (o.audioRefs || []).slice(0, 3);
-        const refMode = refs.length > 0 || auds.length > 0; // 有参考素材（含音频）→ 全部走参考模式
+        const vids = (o.videoRefs || []).slice(0, 3);
+        const vidUrls = [];
+        for (const b of vids) {
+          let url = b && b.url;
+          if (!url && b && b.blob) {
+            try { url = await blobToDataUrl(b.blob); }
+            catch { if (o.warn) o.warn('参考视频编码失败，已跳过该段（视频参考可能不完整）'); }
+          }
+          if (url) vidUrls.push(url);
+        }
+        const refMode = refs.length > 0 || auds.length > 0 || vids.length > 0; // 有参考素材（含音频/视频）→ 全部走参考模式
         const content = [{ type: 'text', text: prompt }];
         if (frameBlob && !refMode) {
           content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(frameBlob) }, role: 'first_frame' });
@@ -8963,6 +9061,7 @@ function queueThumb(assetId) {
           if (frameBlob) content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(frameBlob) }, role: 'reference_image' });
           for (const b of refs.slice(0, refMode && frameBlob ? 8 : 9)) content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(b) }, role: 'reference_image' });
           for (const b of auds) content.push({ type: 'audio_url', audio_url: { url: await blobToDataUrl(b) }, role: 'reference_audio' }); // 音色对齐（原生音画联合）
+          for (const item of minimaxV2VideoRefItems(vidUrls)) content.push(item); // 参考视频（data:video 或公网 URL）
         }
         const body = {
           model: s.model || 'MiniMax-H3',
@@ -8996,18 +9095,40 @@ function queueThumb(assetId) {
         });
         return await downloadVideo(url, {});
       },
-      // —— 生数 Vidu：img2video/text2video，图片 base64 直传 ——
+      // —— 生数 Vidu：img2video/text2video；参考图走官方 reference2video（1-7 图，支持 base64）——
       async vidu(prompt, frameBlob, s, o) {
         const base = vendorBase(s.url, VIDEO_VENDORS.vidu.base);
         const headers = { 'Content-Type': 'application/json', Authorization: 'Token ' + (s.apiKey || '') };
-        const path = frameBlob ? 'img2video' : 'text2video';
-        const body = {
-          model: s.model || 'viduq3-pro', prompt,
-          duration: Math.round(Number(o.duration)) || 5,
-          resolution: String(o.resolution || '720p').toLowerCase(), // 官方枚举 540p/720p/1080p（Q4 另有 2K/4K）
-          ...(frameBlob ? {} : { aspect_ratio: o.ratio || '16:9' }), // aspect_ratio 仅文生视频有（i2v 比例跟随首帧图）
-        };
-        if (frameBlob) body.images = [await blobToDataUrlScaled(frameBlob)]; // images 数组：URL 或 data:base64（首尾帧时传 2 张）
+        const model = s.model || 'viduq3-pro';
+        const caps = videoRefCapsFor('vidu', model);
+        const refs = o.hardFrame ? [] : (o.refs || []);
+        const useRefs = caps.img > 0 && refs.length > 0;
+        let path, body;
+        if (useRefs) {
+          // reference2video：实体参考图优先；首帧降级为第 1 张参考图（官方无首帧参数）
+          const slots = Math.max(0, caps.img - (frameBlob ? 1 : 0));
+          const images = [];
+          if (frameBlob) images.push(await blobToDataUrlScaled(frameBlob));
+          for (const b of refs.slice(0, slots)) images.push(await blobToDataUrlScaled(b));
+          if (frameBlob && o.warn) o.warn('Vidu 参考生视频不含独立首帧参数：首帧已降级为第 1 张参考图，衔接为软约束');
+          path = 'reference2video';
+          body = {
+            model, prompt: frameBlob ? videoRefNote(o.refNames) + '\n' + prompt : prompt,
+            images,
+            duration: Math.round(Number(o.duration)) || 5,
+            resolution: String(o.resolution || '720p').toLowerCase(),
+            aspect_ratio: o.ratio || '16:9',
+          };
+        } else {
+          path = frameBlob ? 'img2video' : 'text2video';
+          body = {
+            model, prompt,
+            duration: Math.round(Number(o.duration)) || 5,
+            resolution: String(o.resolution || '720p').toLowerCase(), // 官方枚举 540p/720p/1080p（Q4 另有 2K/4K）
+            ...(frameBlob ? {} : { aspect_ratio: o.ratio || '16:9' }), // aspect_ratio 仅文生视频有（i2v 比例跟随首帧图）
+          };
+          if (frameBlob) body.images = [await blobToDataUrlScaled(frameBlob)]; // images 数组：URL 或 data:base64（首尾帧时传 2 张）
+        }
         mergeExtra(body, s);
         const r1 = await fetchViaProxy(base + '/ent/v2/' + path, { headers, body, label: 'Vidu 提交' });
         if (!r1.ok) throw new Error('Vidu 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
@@ -9031,14 +9152,49 @@ function queueThumb(assetId) {
         });
         return await downloadVideo(url, {});
       },
-      // —— Runway Gen-4：X-Runway-Version 头，tasks 轮询 ——
+      // —— Runway：默认 Gen-4（只收首帧）；klingO3/hailuo3 官方支持 references / 参考图 ——
       async runway(prompt, frameBlob, s, o) {
         const base = vendorBase(s.url, VIDEO_VENDORS.runway.base);
         const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (s.apiKey || ''), 'X-Runway-Version': '2024-11-06' };
+        const model = s.model || 'gen4.5';
+        const caps = videoRefCapsFor('runway', model);
+        const refs = o.hardFrame ? [] : (o.refs || []);
+        const useRefs = caps.img > 0 && refs.length > 0;
         const ratio = (o.ratio || '16:9') === '9:16' ? '720:1280' : '1280:720';
         const dur = Math.round(Number(o.duration)) || 5;
-        let ep = '/v1/text_to_video', body = { model: s.model || 'gen4.5', promptText: prompt, ratio, duration: dur };
-        if (frameBlob) { ep = '/v1/image_to_video'; body = { model: s.model || 'gen4_turbo', promptImage: await blobToDataUrlScaled(frameBlob), promptText: prompt, ratio, duration: dur }; }
+        let ep, body;
+        if (useRefs && /^hailuo3/.test(model.toLowerCase())) {
+          // Hailuo 3：promptImage 数组 = 参考图模式（不带 position）；参考图与首尾帧不可混用
+          const imgs = [];
+          if (frameBlob) imgs.push(await blobToDataUrlScaled(frameBlob));
+          for (const b of refs.slice(0, Math.max(0, caps.img - imgs.length))) imgs.push(await blobToDataUrlScaled(b));
+          if (frameBlob && o.warn) o.warn('Runway Hailuo 3 参考图与首帧不可混用：首帧已并入参考图，衔接为软约束');
+          ep = '/v1/image_to_video';
+          body = {
+            model, promptImage: imgs, promptText: prompt,
+            ratio: o.ratio || '16:9', duration: dur,
+          };
+          const auds = (o.audioRefs || []).slice(0, caps.audio);
+          if (auds.length) body.referenceAudio = await Promise.all(auds.map(async (b) => ({ type: 'audio', uri: await blobToDataUrl(b) })));
+        } else if (useRefs) {
+          // Kling O3 / Kling 3 / Kling 4：references 数组（≤7）；promptImage 仍是首帧
+          const first = frameBlob ? await blobToDataUrlScaled(frameBlob) : await blobToDataUrlScaled(refs[0]);
+          const rest = refs.slice(frameBlob ? 0 : 1, caps.img);
+          ep = '/v1/image_to_video';
+          const restUrls = await Promise.all(rest.map((b) => blobToDataUrlScaled(b)));
+          body = {
+            model, promptText: prompt, promptImage: first,
+            ...(restUrls.length ? { references: restUrls } : {}),
+            duration: dur,
+            ratio: /^klingo3/.test(model.toLowerCase())
+              ? (o.ratio === '9:16' ? '2160:3840' : o.ratio === '1:1' ? '2880:2880' : '3840:2160')
+              : ratio,
+          };
+          if (!frameBlob && o.warn) o.warn('Runway 参考图已生效：首张参考图同时用作首帧，动作衔接以参考图为准');
+        } else {
+          ep = '/v1/text_to_video'; body = { model, promptText: prompt, ratio, duration: dur };
+          if (frameBlob) { ep = '/v1/image_to_video'; body = { model: s.model || 'gen4_turbo', promptImage: await blobToDataUrlScaled(frameBlob), promptText: prompt, ratio, duration: dur }; }
+        }
         mergeExtra(body, s);
         const r1 = await fetchViaProxy(base + ep, { headers, body, label: 'Runway 提交' });
         if (!r1.ok) throw new Error('Runway 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
@@ -9060,12 +9216,32 @@ function queueThumb(assetId) {
         const base = vendorBase(s.url, VIDEO_VENDORS.veo.base);
         const model = s.model || 'veo-3.1-generate-preview';
         const ep = base + '/v1beta/models/' + encodeURIComponent(model) + ':predictLongRunning?key=' + encodeURIComponent(s.apiKey || '');
+        const caps = videoRefCapsFor('veo', model);
+        const refs = o.hardFrame ? [] : (o.refs || []);
+        const useRefs = caps.img > 0 && refs.length > 0;
+        const toImage = async (blob) => {
+          const dataUrl = await blobToDataUrlScaled(blob);
+          const m = /^data:([^;]+);base64,(.*)$/.exec(String(dataUrl || ''));
+          return m ? { bytesBase64Encoded: m[2], mimeType: m[1] } : { bytesBase64Encoded: await b64Pure(dataUrl), mimeType: 'image/jpeg' };
+        };
         const inst = { prompt };
-        if (frameBlob) inst.image = { bytesBase64Encoded: await b64Pure(await blobToDataUrlScaled(frameBlob)), mimeType: 'image/png' };
+        // Veo 3.1 官方 referenceImages：最多 3 张 asset 图；与首帧 image 不可混用
+        if (useRefs) {
+          const imgs = [];
+          if (frameBlob) imgs.push(await toImage(frameBlob));
+          const slots = Math.max(0, caps.img - imgs.length);
+          if (frameBlob && refs.length > slots && o.warn) o.warn('Veo 首帧占用了 1 个参考位：最后 ' + (refs.length - slots) + ' 张参考图未发送');
+          for (const b of refs.slice(0, slots)) imgs.push(await toImage(b));
+          if (frameBlob && o.warn) o.warn('Veo 参考图与首帧不可混用：首帧已并入参考图，衔接为软约束');
+          inst.referenceImages = imgs.map((image) => ({ image, referenceType: 'asset' }));
+        } else if (frameBlob) {
+          inst.image = await toImage(frameBlob);
+        }
         // 官方字段（Gemini API SDK）：parameters.{aspectRatio(16:9|9:16), durationSeconds(int), resolution(720p|1080p)}
+        // 引用图模式官方要求 durationSeconds=8
         const body = { instances: [inst], parameters: {
           aspectRatio: (o.ratio || '16:9') === '9:16' ? '9:16' : '16:9',
-          durationSeconds: Math.round(Number(o.duration)) || 5,
+          durationSeconds: useRefs ? 8 : (Math.round(Number(o.duration)) || 5),
           ...(o.resolution ? { resolution: String(o.resolution).toLowerCase() } : {}),
         } };
         mergeExtra(body, s);
@@ -9114,31 +9290,59 @@ function queueThumb(assetId) {
         });
         return await downloadVideo(url, {});
       },
-      // —— PixVerse：API-KEY 头 + Ai-trace-id，base64 图片 ——
+      // —— PixVerse：API-KEY 头 + Ai-trace-id；参考图走官方 fusion（先上传拿 img_id）——
       async pixverse(prompt, frameBlob, s, o) {
         const base = vendorBase(s.url, VIDEO_VENDORS.pixverse.base);
         const headers = { 'Content-Type': 'application/json', 'API-KEY': s.apiKey || '', 'Ai-trace-id': 'dshic-' + Date.now().toString(36) };
-        // 官方端点（Apidog 文档）：文生 /video/text/generate、图生 /video/img/generate（旧 /video/text2video 已弃用）
-        const path = frameBlob ? 'img/generate' : 'text/generate';
-        // 图生视频的图片必须是 img_id（整数）——先用 multipart 上传拿 id（官方不收 base64/URL 字段）
-        let imgId = null;
-        if (frameBlob) {
+        const model = s.model || 'v6';
+        const caps = videoRefCapsFor('pixverse', model);
+        const refs = o.hardFrame ? [] : (o.refs || []);
+        const useRefs = caps.img > 0 && refs.length > 0;
+        // 官方图生/参考图的图片都必须是 img_id（整数）——先 multipart 上传（不收支 base64/URL 字段）
+        const uploadImage = async (blob, label) => {
           const fd = new FormData();
-          fd.append('image', frameBlob, 'frame.png');
+          fd.append('image', blob, 'ref.png');
           const ser = new Response(fd);
-          const up = await fetchViaProxy(base + '/openapi/v2/image/upload', { headers: { 'API-KEY': headers['API-KEY'], 'Ai-trace-id': headers['Ai-trace-id'] }, bodyRaw: arrayBufferToBase64(await ser.arrayBuffer()), bodyContentType: ser.headers.get('content-type'), label: 'PixVerse 上传图片' });
+          const up = await fetchViaProxy(base + '/openapi/v2/image/upload', { headers: { 'API-KEY': headers['API-KEY'], 'Ai-trace-id': headers['Ai-trace-id'] }, bodyRaw: arrayBufferToBase64(await ser.arrayBuffer()), bodyContentType: ser.headers.get('content-type'), label });
           if (!up || !up.ok) throw new Error('PixVerse 上传图片 HTTP ' + (up ? up.status : '无响应') + '：' + (up ? up.text.slice(0, 200) : ''));
           let uj = null; try { uj = JSON.parse(up.text); } catch { throw new Error('PixVerse 上传响应非 JSON'); }
-          imgId = uj && uj.Resp && uj.Resp.img_id;
-          if (!imgId) throw new Error('PixVerse 上传响应中没有 img_id：' + up.text.slice(0, 200));
-        }
-        const body = {
-          model: s.model || 'v6', prompt,
-          duration: Math.round(Number(o.duration)) || 5, // C1/V6: 1-15 任意整数；v5.5/v5.6 仅 5/8/10
-          quality: String(o.resolution || '720p').toLowerCase(), // 官方枚举 360p/540p/720p/1080p
-          ...(frameBlob ? {} : { aspect_ratio: (o.ratio || '16:9') === '9:16' ? '9:16' : '16:9' }), // aspect_ratio 仅文生视频有（i2v 跟随输入图）
+          const id = uj && uj.Resp && uj.Resp.img_id;
+          if (!id && id !== 0) throw new Error('PixVerse 上传响应中没有 img_id：' + up.text.slice(0, 200));
+          return id;
         };
-        if (frameBlob) body.img_id = imgId;
+        let path, body;
+        if (useRefs) {
+          // fusion/generate：image_references（实体参考图）；无独立首帧参数，首帧降级为第 1 张参考图
+          const imgs = [];
+          if (frameBlob) imgs.push(frameBlob);
+          const slots = Math.max(0, caps.img - imgs.length);
+          if (frameBlob && refs.length > slots && o.warn) o.warn('PixVerse 首帧占用了 1 个参考位：最后 ' + (refs.length - slots) + ' 张参考图未发送');
+          for (const b of refs.slice(0, slots)) imgs.push(b);
+          if (frameBlob && o.warn) o.warn('PixVerse 参考生视频不含独立首帧参数：首帧已降级为第 1 张参考图，衔接为软约束');
+          const imageRefs = [];
+          for (let i = 0; i < imgs.length; i++) {
+            const id = await uploadImage(imgs[i], 'PixVerse 上传参考图 ' + (i + 1));
+            imageRefs.push({ type: 'subject', img_id: id, ref_name: 'ref' + (i + 1) });
+          }
+          path = 'fusion/generate';
+          body = {
+            model, prompt: frameBlob ? videoRefNote(o.refNames) + '\n' + prompt : prompt,
+            image_references: imageRefs,
+            duration: Math.round(Number(o.duration)) || 5,
+            quality: String(o.resolution || '720p').toLowerCase(),
+            aspect_ratio: o.ratio || '16:9',
+          };
+        } else {
+          path = frameBlob ? 'img/generate' : 'text/generate';
+          const imgId = frameBlob ? await uploadImage(frameBlob, 'PixVerse 上传图片') : null;
+          body = {
+            model, prompt,
+            duration: Math.round(Number(o.duration)) || 5, // C1/V6: 1-15 任意整数；v5.5/v5.6 仅 5/8/10
+            quality: String(o.resolution || '720p').toLowerCase(), // 官方枚举 360p/540p/720p/1080p
+            ...(frameBlob ? {} : { aspect_ratio: (o.ratio || '16:9') === '9:16' ? '9:16' : '16:9' }), // aspect_ratio 仅文生视频有（i2v 跟随输入图）
+          };
+          if (frameBlob) body.img_id = imgId;
+        }
         mergeExtra(body, s);
         const r1 = await fetchViaProxy(base + '/openapi/v2/video/' + path, { headers, body, label: 'PixVerse 提交' });
         if (!r1.ok) throw new Error('PixVerse 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
@@ -9193,19 +9397,41 @@ function queueThumb(assetId) {
     /** 各视频厂商的参考素材上限（与各 runner 内部的截断口径一致）：
      *  超出上限会被截断——必须显式告警（o.warn → 节点 genWarn），绝不静默丢素材。 */
     const VIDEO_REF_CAPS = {
-      wan: { img: 10 },
+      wan: { img: 10, video: 5 },
       // 三宝：按最保守通用模型（hailuo/SD2.0 系 9 图 3 音频；wan/kling 系 10 图、SD2.5 系 30 图，见厂商 note）
-      sanbao: { img: 9, audio: 3 },
-      minimaxv2: { img: 9, audio: 3 },
+      sanbao: { img: 9, audio: 3, video: 0 },
+      minimaxv2: { img: 9, audio: 3, video: 3 },
       // 6789：seedance2.5 系 30 图、其余 9 图（api6789ImageCap 按模型取精确值，此处按保守 9 告警）
-      api6789: { img: 9 },
-      openai: { img: 8 },
-      seedance: { img: 8, audio: 3 },
+      api6789: { img: 9, video: 0 },
+      openai: { img: 8, audio: 3, video: 0 },
+      seedance: { img: 8, audio: 3, video: 3 },
+      // 模型级差异走 videoRefCapsFor：这里给厂商标称上限，实际以模型为准
+      vidu: { img: 7, video: 0 },       // viduq3/viduq2-pro reference2video 1-7 图
+      runway: { img: 0, audio: 0, video: 0 }, // klingO3/hailuo3 由 helper 放开
+      veo: { img: 3, video: 0 },        // 仅 Veo 3.1，由 helper 把关
+      pixverse: { img: 7, video: 0 },   // fusion image_references：v4.5/v5 ≤3，v5.5+ ≤7
+      minimax: { img: 0, video: 0 },    // S2V-01 主体参考 1 张，由 helper 放开
       // img:0 = 该厂商的协议**没有任何实体参考图入口**（已核对各自 runner：只收首帧/提示词）——
       // 曾误标 img:1：恰 1 张时静默弃用不告警，≥2 张时告警"用前 1 张"实际 0 张，全部误导
-      kling: { img: 0 }, vidu: { img: 0 }, runway: { img: 0 }, veo: { img: 0 },
-      luma: { img: 0 }, pixverse: { img: 0 }, minimax: { img: 0 }, stability: { img: 0 },
+      kling: { img: 0, video: 0 }, luma: { img: 0, video: 0 }, stability: { img: 0 },
     };
+    /** 模型级参考能力（Runway / Veo / Vidu / PixVerse / MiniMax V1 同一厂商差异很大）：
+     *  提交告警、runner 截断与回归测试必须共用这一份事实，避免"告警说支持、实际没发"。 */
+    function videoRefCapsFor(vendor, model) {
+      const base = VIDEO_REF_CAPS[vendor] || { img: 8 };
+      const caps = { img: base.img || 0, audio: base.audio || 0, video: base.video || 0 };
+      const m = String(model || '').toLowerCase();
+      if (vendor === 'veo') caps.img = /veo-?3\.1/.test(m) ? 3 : 0;
+      if (vendor === 'vidu') caps.img = /^(viduq3|viduq3-mix|viduq3-turbo|viduq3-ad|viduq3-drama|viduq2-pro|viduq2|viduq1|vidu2\.0)$/.test(m) ? 7 : 0;
+      if (vendor === 'runway') {
+        if (/^klingo3/.test(m)) caps.img = 7;
+        else if (/^hailuo3/.test(m)) { caps.img = 9; caps.audio = 3; }
+        else caps.img = 0;
+      }
+      if (vendor === 'pixverse') caps.img = /^v?4\.5|^v?5(\.0)?$/.test(m) ? 3 : 7;
+      if (vendor === 'minimax') caps.img = /^s2v/.test(m) ? 1 : 0;
+      return caps;
+    }
     async function apiVideo(prompt, frameBlob, s, opts) {
       const o = opts || {};
       // 节点级扩展参数（手动参数框）与供应商扩展参数合并（节点优先），各 runner 的 mergeExtra 自动生效
@@ -9226,7 +9452,7 @@ function queueThumb(assetId) {
       // 参考素材上限检查：超出即告警（截断发生在各 runner 内，这里先把事实说清楚）。
       // 未知厂商兜底 8 = IC-03 降级后的 OpenAI 兼容链实际发送上限。
       if (o.warn) {
-        const caps = VIDEO_REF_CAPS[vendor] || { img: 8 };
+        const caps = videoRefCapsFor(vendor, s.model);
         const refCount = o.hardFrame ? 0 : (Array.isArray(o.refs) ? o.refs.length : 0);
         if (refCount > (caps.img || 0)) {
           o.warn(caps.img
@@ -9234,7 +9460,15 @@ function queueThumb(assetId) {
             : ('该厂商不支持实体参考图，本次将忽略 ' + refCount + ' 张参考图（仅保留首帧与提示词；角色/场景一致性请改用支持参考图的厂商）'));
         }
         const audCount = Array.isArray(o.audioRefs) ? o.audioRefs.length : 0;
-        if (audCount > (caps.audio || 0)) o.warn('参考音频 ' + audCount + ' 条超过该厂商上限 ' + (caps.audio || 0) + ' 条，本次只使用前 ' + (caps.audio || 0) + ' 条');
+        if (audCount > (caps.audio || 0)) {
+          if (caps.audio) o.warn('参考音频 ' + audCount + ' 条超过该厂商上限 ' + caps.audio + ' 条，本次只使用前 ' + caps.audio + ' 条');
+          else o.warn('当前厂商/模型不支持参考音频，本次将忽略 ' + audCount + ' 条');
+        }
+        const vidCount = Array.isArray(o.videoRefs) ? o.videoRefs.length : 0;
+        if (vidCount > (caps.video || 0)) {
+          if (caps.video) o.warn('参考视频 ' + vidCount + ' 段超过该厂商上限 ' + caps.video + ' 段，本次只使用前 ' + caps.video + ' 段');
+          else o.warn('当前厂商/协议不支持参考视频，本次将忽略 ' + vidCount + ' 段');
+        }
       }
       if (vendor !== 'openai' && vendor !== 'seedance') {
         const run = VIDEO_VENDOR_RUNNERS[vendor];
@@ -12393,7 +12627,11 @@ function queueThumb(assetId) {
         ip = fromKind === 'text' ? pickIn('text', 'prompt') : (isImageLike(fromNode) ? pickIn('image', 'ref') : null);
       } else if (toNode.type === 'video') {
         if (fromKind === 'text') ip = pickIn('text', 'prompt');
-        else if (isImageLike(fromNode)) ip = pickIn('image', 'ref');
+        else if (hintIn === 'vref') {
+          // 显式拖到「参考视频」口：只接受视频源，绝不悄悄改成图片参考
+          ip = isVideoLike(fromNode) ? pickIn('video', 'vref') : null;
+          if (!ip) return { error: '参考视频端口只接受视频节点' };
+        } else if (isImageLike(fromNode)) ip = pickIn('image', 'ref');
         else if (isVideoLike(fromNode)) ip = pickIn('image', 'frame');
       } else if (toNode.type === 'finalcut') {
         ip = isVideoLike(fromNode) ? pickIn('video', 'in') : (fromNode.type === 'audio' ? pickIn('audio', 'audio') : null);
@@ -12469,6 +12707,7 @@ function queueThumb(assetId) {
       // 分镜承接另保留上下两个角点（下边缘中部 = tail 输出，上边缘中部 = prev 输入）。
       if (n.type === 'storyboard' && portId === 'tail') return { x: n.x + n.w / 2, y: n.y + (n.h || NODE_H) };
       if (n.type === 'storyboard' && portId === 'prev') return { x: n.x + n.w / 2, y: n.y };
+      if (n.type === 'video' && portId === 'vref') return { x: n.x, y: n.y + (n.h || NODE_H) * 0.72 };
       return { x: dir === 'out' ? n.x + n.w : n.x, y: n.y + (n.h || NODE_H) / 2 };
     }
     function edgeGeom(e) {
@@ -13108,7 +13347,11 @@ function queueThumb(assetId) {
           update((s) => { const nd = s.graph.nodes[n.id]; if (nd) nd.data.progress = null; });
           if (!cases.length) throw new Error(T('noResult'));
         } else {
-          const { refs, entities, audioBlobs } = await collectRefs(n, prompt, bible);
+          const { refs, entities, audioBlobs, videoBlobs, videoUrls } = await collectRefs(n, prompt, bible);
+          const videoRefs = [
+            ...videoBlobs.map((v) => ({ assetId: v.assetId, blob: v.blob, url: '', name: v.name || '视频参考' })),
+            ...videoUrls.map((url, i) => ({ assetId: '', blob: null, url, name: '视频参考' + (i + 1) })),
+          ];
           // —— 决策基座（分镜切片/时长策略/衔接规划）：与「请求预览」共用同一份（assembleVideoRequest）——
           const vctx = videoRequestContext(n);
           // 首帧来源：① frame 口连线（用户显式）② 续帧链自动取「上一个视频」的尾帧
@@ -13142,6 +13385,7 @@ function queueThumb(assetId) {
             refs: refs.map((r) => ({ name: r.name, category: r.category, entity: r.entity || '' })),
             entities,
             audioNames: audioBlobs.map((a) => a.name),
+            videoNames: videoRefs.map((v) => v.name),
             hasFrame: !!frameBlob,
             frameAuto,
           });
@@ -13169,6 +13413,7 @@ function queueThumb(assetId) {
             duration: autoDuration, resolution: n.data.resolution, ratio: n.data.ratio,
             frameMode, hardFrame,
             refNames: params.refNames, audioNames: params.audioNames,
+            videoNames: videoRefs.map((v) => v.name),
             promptChars: p.length, effectivePrompt: p, taskId: '', status: 'submitted',
           });
           let subTid = ''; // onTask 回传的任务 id（失败留痕要能对上已提交的任务）
@@ -13191,6 +13436,7 @@ function queueThumb(assetId) {
                 prompt: p,
                 refs: refs.map((r) => ({ assetId: r.assetId, name: r.name, mimeType: (r.blob && r.blob.type) || '' })),
                 audioRefs: audioBlobs.map((a) => ({ assetId: a.assetId, name: a.name, mimeType: (a.blob && a.blob.type) || '' })),
+                videoRefs: videoRefs.map((v) => ({ assetId: v.assetId || '', name: v.name, mimeType: (v.blob && v.blob.type) || '', url: v.url || '' })),
                 firstFrame,
                 duration: autoDuration, resolution: n.data.resolution, ratio: n.data.ratio,
                 frameMode, hardFrame, extra,
@@ -13214,6 +13460,7 @@ function queueThumb(assetId) {
                   logVideoSubmission({ ...logBase(), taskId: subTid, status: 'submitted' }); // 提交留痕（自动、无感）
                 },
                 audioRefs: audioBlobs.map((a) => a.blob), // 角色声音参考（@引用实体名下的音频资产）
+                videoRefs, // 参考视频：{ assetId, blob, url, name }；Ark/Wan 需要 v.url 为公网 URL
               });
             }
           } catch (eSub) {
@@ -13963,7 +14210,7 @@ function queueThumb(assetId) {
           const fromNodeId = nodeEl && nodeEl.getAttribute('data-node-id');
           const fromNode = fromNodeId ? S.graph.nodes[fromNodeId] : null;
           if (fromNode && fromNode.id !== lf.node.id) {
-            connectAuto(fromNode.id, lf.node.id, { fromPort: portEl && portEl.getAttribute('data-port-out') });
+            connectAuto(fromNode.id, lf.node.id, { fromPort: portEl && portEl.getAttribute('data-port-out'), toPort: lf.port === 'auto' ? undefined : lf.port });
           }
         }
       }
@@ -14453,6 +14700,11 @@ function queueThumb(assetId) {
         // 端口单点：左侧边缘中心 = 输入，右侧边缘中心 = 输出（语义端口由系统自动判定）
         h('div', { key: 'in', style: { position: 'absolute', left: -5.5, top: '50%', marginTop: -5.5 }, className: 'dshic-port-wrap' },
           h(PortEl, { n, port: { id: 'auto', kind: inKind }, dir: 'in' })),
+        // 视频节点额外的「参考视频」输入口：左下边缘，与主输入口分开，避免被自动选口抢走
+        n.type === 'video'
+          ? h('div', { key: 'in-vref', style: { position: 'absolute', left: -5.5, top: '72%', marginTop: -5.5 }, className: 'dshic-port-wrap' },
+              h(PortEl, { n, port: { id: 'vref', kind: 'video' }, dir: 'in', corner: true }))
+          : null,
         h('div', { key: 'out', style: { position: 'absolute', right: -5.5, top: '50%', marginTop: -5.5 }, className: 'dshic-port-wrap' },
           h(PortEl, { n, port: { id: 'auto', kind: outKind }, dir: 'out' })),
         // 分镜承接：下边缘中部（tail 输出）→ 下一个分镜上边缘中部（prev 输入）
@@ -14501,7 +14753,7 @@ function queueThumb(assetId) {
     }
     function portLabel(pid) {
       const map = {
-        prompt: T('portPrompt'), ref: T('portRef'), frame: T('portFrame'),
+        prompt: T('portPrompt'), ref: T('portRef'), frame: T('portFrame'), vref: T('portVRef'),
         in: T('portIn'), out: T('portOut'), last: T('lastFrame'), tailpick: T('tailPick'),
         char: T('portChar'), scene: T('portScene'), prop: T('portProp'),
         visual: T('portVisual'), motion: T('portMotion'), script: T('portScript'),
@@ -14878,6 +15130,7 @@ function queueThumb(assetId) {
       const refs = Array.isArray(i.refs) ? i.refs : [];
       const entities = Array.isArray(i.entities) ? i.entities : [];
       const audioNames = Array.isArray(i.audioNames) ? i.audioNames : [];
+      const videoNames = Array.isArray(i.videoNames) ? i.videoNames : [];
       const hasFrame = !!i.hasFrame;
       const frameAuto = !!i.frameAuto;
       // 与旧内联实现同名（重构红线：p 逐字等价的最强自证——本函数体即原 runGenNode 视频分支原文）
@@ -14889,7 +15142,7 @@ function queueThumb(assetId) {
       // 硬首帧只在"不挂实体参考图"时可用（多数厂商 first_frame 与 reference_image 互斥）；
       // 续帧段若还要实体参考图 → 尾帧降级为首张参考图 + 软锚定（frameAnchorText 会写明）
       const hardFrame = useFrame && frameMode === 'hard';
-      const anchorRole = (useFrame && !hardFrame && refs.length) ? 'reference_image' : 'first_frame';
+      const anchorRole = (useFrame && ((!hardFrame && refs.length) || videoNames.length)) ? 'reference_image' : 'first_frame';
       let music = '';
       try { const ex2 = parseExtraParams(n.data.vidExtra); if (ex2 && typeof ex2.music === 'string') music = ex2.music; } catch { /* 扩展参数非法时忽略音乐提示 */ }
       // 跨段承接说明：本分镜第 1 镜承接上一个分镜表尾镜（续帧时首帧图已带画面，这里补文字约束）
@@ -14919,6 +15172,11 @@ function queueThumb(assetId) {
         const pre = [frameAnchorText({ hasFrame: useFrame, role: anchorRole, zh }), continuity].filter(Boolean).join(zh ? '；' : '; ');
         if (pre) p = pre + '\n' + p;
       }
+      // 参考视频不进 [图N] 绑定；单独按 [视频N] 标注，避免模型把视频当图片参考。
+      if (videoNames.length && !handStructured) {
+        const vn = videoMediaNote(videoNames);
+        if (vn) p = p + '\n' + vn;
+      }
       // 自动组装路径才追加技能包风格锁；手写厂商结构化提示词保持用户协议结构
       if (!handStructured) {
         try {
@@ -14934,6 +15192,7 @@ function queueThumb(assetId) {
       if (sbUp && !durationPlan.value) warnings.push('已连接分镜但暂无镜头时长：视频时长回退 5s（先生成分镜镜头后重跑）');
       if (autoDuration > 15) warnings.push('时长 ' + autoDuration + 's 超过单次生成上限 15s：厂商可能直接拒绝（如中转站 400）——建议按镜头切段或压缩镜头');
       if (refs.length > 4) warnings.push('参考图 ' + refs.length + ' 张可能超过厂商常见上限（4 张）：超出部分可能被忽略——请核对厂商文档');
+      if (videoNames.length) warnings.push('参考视频 ' + videoNames.length + ' 段：支持情况取决于厂商/模型（Seedance / MiniMax H3 / Wan / Vidu / Runway Kling O3·Hailuo 3 / Veo 3.1 / PixVerse）；Ark/Wan 只接受公网 http(s) 视频 URL，本地视频不会自动上传');
       if (useFrame && !hardFrame && refs.length) warnings.push('硬首帧与实体参考图互斥：已降级为参考图锚定');
       if (frameMode === 'off' && frameWired) warnings.push('首帧已接线但 frameMode=off：本请求不带首帧');
       return {
@@ -14944,6 +15203,7 @@ function queueThumb(assetId) {
           refNames: refs.map((r) => r.entity || r.name || ''),
           refRoles: refs.map((r) => r.category || ''),
           audioNames,
+          videoNames,
           modelLabel: mcfg ? ((mcfg.providerName || mcfg.providerId) + ' / ' + mcfg.model) : '',
           segMeta: segMetaRef,
           warnings,
@@ -14970,6 +15230,15 @@ function queueThumb(assetId) {
         const rec = aid ? assetMem.get(aid) : null;
         return { name: String((rec && rec.name) || (src && (src.data.label || src.data.placeholderName)) || '…'), category: (rec && rec.category) || 'general', entity: '' };
       });
+      const videoNames = [];
+      const vrefEdges = S.graph.edges.filter((e) => e.toNode === n.id && e.toPort === 'vref');
+      for (const e of vrefEdges) {
+        const src = S.graph.nodes[e.fromNode];
+        const aid = src ? servedAssetId(src, e.fromPort) : null;
+        const rec = aid ? assetMem.get(aid) : null;
+        videoNames.push(String((rec && rec.name) || (src && (src.data.label || src.data.placeholderName)) || '视频参考'));
+      }
+      for (const u of videoRefUrlList(n.data)) if (!videoNames.includes(u)) videoNames.push(u);
       let hasFrame = false;
       let frameAuto = false;
       const fe = S.graph.edges.find((x) => x.toNode === n.id && x.toPort === 'frame');
@@ -14979,7 +15248,7 @@ function queueThumb(assetId) {
         const pv = autoPrevVideoNode(n);
         if (pv && pv.data.assetId) { hasFrame = true; frameAuto = true; }
       }
-      return { prompt, bible, refs, entities: bundle.entities, audioNames, hasFrame, frameAuto };
+      return { prompt, bible, refs, entities: bundle.entities, audioNames, videoNames, hasFrame, frameAuto };
     }
 
     /** 自定义数值的统一夹取：低于下限视为无效（0 是“自动”等保留值，不能悄悄变成 1）；
@@ -15566,7 +15835,7 @@ function queueThumb(assetId) {
         const [pid] = String(modelValue || '').split('|');
         const p = (settings.videoProviders || []).find((x) => x.id === pid);
         const vendor = p ? detectVideoVendor({ vendor: p.vendor, url: p.url, protocol: p.protocol }) : 'openai';
-        const caps = VIDEO_REF_CAPS[vendor] || { img: 8 };
+        const caps = videoRefCapsFor(vendor, p && p.model);
         const nRefs = (refItems || []).length;
         const warns = [];
         const label = (VIDEO_VENDORS[vendor] && VIDEO_VENDORS[vendor].label) || vendor;
@@ -15952,6 +16221,15 @@ function queueThumb(assetId) {
               placeholder: T('extraParamsPh'),
               title: T('extraParamsHint'),
               onChange: (e) => setData(isVideo ? 'vidExtra' : 'imgExtra', e.target.value),
+              onPointerDown: (e) => e.stopPropagation(),
+            })
+          : null,
+        isVideo
+          ? h('input', {
+              className: 'dshic-input', value: String(n.data.videoRefUrls || ''),
+              placeholder: T('videoRefUrlsPh'),
+              title: T('videoRefUrlsHint'),
+              onChange: (e) => setData('videoRefUrls', e.target.value),
               onPointerDown: (e) => e.stopPropagation(),
             })
           : null,
@@ -27035,7 +27313,7 @@ const DIRECTOR_KEY_HELP = [
           // IC-04：参考图上传三件套的纯函数出口（供 scripts/test-image-upload.mjs 直接断言）
           window.__DSH_IC_IMGREF__ = { rawImageDims, sniffImageEncoding, registerReferenceAsset };
           // IC-03：视频厂商识别/前缀归一化的纯函数出口（供 scripts/test-vendor-detect.mjs 直接断言）
-          window.__DSH_IC_VENDOR__ = { detectVideoVendor, gatewayPrefixFor, wanEndpoints, vendorBase, VIDEO_REF_CAPS, seedanceAudioRefItems, needsSimpleMediaRetry, buildSimpleMediaRetryBody, wanTaskIdOf, wanStatusOf, wanPollState, buildSanbaoVideoBody, sanbaoTaskIdOf, sanbaoPollState, needsSanbaoMediaRetry, retryableDownloadError, downloadVideoWithRetry, SANBAO_DOWNLOAD_RETRY_MS, SANBAO_DOWNLOAD_RETRY_STEP_MS, buildSanbaoImageBody, sanbaoImageResultOf, sanbaoImagePollState, bibleStyleAnchor, build6789VideoBody, api6789SizeOf, api6789ImageCap, api6789TaskIdOf, api6789StatusOf, api6789VideoUrlOf, api6789ErrorOf, api6789PollState, needs6789MediaHint };
+          window.__DSH_IC_VENDOR__ = { detectVideoVendor, gatewayPrefixFor, wanEndpoints, vendorBase, VIDEO_REF_CAPS, videoRefCapsFor, seedanceAudioRefItems, seedanceVideoRefItems, minimaxV2VideoRefItems, wanVideoRefMedia, videoMediaNote, needsSimpleMediaRetry, buildSimpleMediaRetryBody, wanTaskIdOf, wanStatusOf, wanPollState, buildSanbaoVideoBody, sanbaoTaskIdOf, sanbaoPollState, needsSanbaoMediaRetry, retryableDownloadError, downloadVideoWithRetry, SANBAO_DOWNLOAD_RETRY_MS, SANBAO_DOWNLOAD_RETRY_STEP_MS, buildSanbaoImageBody, sanbaoImageResultOf, sanbaoImagePollState, bibleStyleAnchor, build6789VideoBody, api6789SizeOf, api6789ImageCap, api6789TaskIdOf, api6789StatusOf, api6789VideoUrlOf, api6789ErrorOf, api6789PollState, needs6789MediaHint };
           // 按镜头切段（分段生成本身就是最容易出错的地方）：规划器 + 强弱模型分流 + 节点段区间解析
           // 供 scripts/test-segment-plan.mjs 直接断言
           window.__DSH_IC_SEGMENT__ = { planShotSegments, isCutPoint, segmentNeedsHardFrame, videoSegmentOf, shotContinuityPlan, detectCombatScene, shotIsCombat, combatContractAddendum, combatCausalityText, validateCombatGeometry, COMBAT_ACTION_LEXICON, detectMovementScene, movementContractAddendum, MOVEMENT_ACTION_LEXICON };
