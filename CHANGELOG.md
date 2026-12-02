@@ -47,6 +47,9 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   as node warnings.
 
 ### Internal
+- `test-video-payloads` drives the real `apiVideo` against a fetch stub and
+  asserts the exact vendor payloads for Seedance, Wan, MiniMax H3, Vidu,
+  Runway, Veo, PixVerse, MiniMax V1 and Luma (zero-cost release gate).
 - `test-vendor-detect` now covers the Seedance audio item shape, MIME
   normalization, the three-item cap, `generate_audio`, and the first-frame
   downgrade guard.

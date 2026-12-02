@@ -8761,6 +8761,9 @@ function queueThumb(assetId) {
         }
         const videoRefs = wanVideoRefMedia(videoUrls);
         const hasRefMedia = rawRefs.length > 0 || videoRefs.length > 0;
+        if (frameBlob && videoRefs.length && !rawRefs.length && o.warn) {
+          o.warn('Wan 不支持首帧与参考视频混用：首帧已降级为参考图，保留视频参考');
+        }
         let text = prompt;
         if (frameBlob && hasRefMedia) text = videoRefNote(o.refNames) + '\n' + prompt;
         const media = [];
@@ -9053,6 +9056,9 @@ function queueThumb(assetId) {
           if (url) vidUrls.push(url);
         }
         const refMode = refs.length > 0 || auds.length > 0 || vids.length > 0; // 有参考素材（含音频/视频）→ 全部走参考模式
+        if (frameBlob && refMode && !refs.length && !auds.length && o.warn) {
+          o.warn('H3 不支持首帧与参考视频混用：首帧已降级为参考图，保留视频参考');
+        }
         const content = [{ type: 'text', text: prompt }];
         if (frameBlob && !refMode) {
           content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(frameBlob) }, role: 'first_frame' });
@@ -27313,7 +27319,7 @@ const DIRECTOR_KEY_HELP = [
           // IC-04：参考图上传三件套的纯函数出口（供 scripts/test-image-upload.mjs 直接断言）
           window.__DSH_IC_IMGREF__ = { rawImageDims, sniffImageEncoding, registerReferenceAsset };
           // IC-03：视频厂商识别/前缀归一化的纯函数出口（供 scripts/test-vendor-detect.mjs 直接断言）
-          window.__DSH_IC_VENDOR__ = { detectVideoVendor, gatewayPrefixFor, wanEndpoints, vendorBase, VIDEO_REF_CAPS, videoRefCapsFor, seedanceAudioRefItems, seedanceVideoRefItems, minimaxV2VideoRefItems, wanVideoRefMedia, videoMediaNote, needsSimpleMediaRetry, buildSimpleMediaRetryBody, wanTaskIdOf, wanStatusOf, wanPollState, buildSanbaoVideoBody, sanbaoTaskIdOf, sanbaoPollState, needsSanbaoMediaRetry, retryableDownloadError, downloadVideoWithRetry, SANBAO_DOWNLOAD_RETRY_MS, SANBAO_DOWNLOAD_RETRY_STEP_MS, buildSanbaoImageBody, sanbaoImageResultOf, sanbaoImagePollState, bibleStyleAnchor, build6789VideoBody, api6789SizeOf, api6789ImageCap, api6789TaskIdOf, api6789StatusOf, api6789VideoUrlOf, api6789ErrorOf, api6789PollState, needs6789MediaHint };
+          window.__DSH_IC_VENDOR__ = { detectVideoVendor, gatewayPrefixFor, wanEndpoints, vendorBase, apiVideo, VIDEO_REF_CAPS, videoRefCapsFor, seedanceAudioRefItems, seedanceVideoRefItems, minimaxV2VideoRefItems, wanVideoRefMedia, videoMediaNote, needsSimpleMediaRetry, buildSimpleMediaRetryBody, wanTaskIdOf, wanStatusOf, wanPollState, buildSanbaoVideoBody, sanbaoTaskIdOf, sanbaoPollState, needsSanbaoMediaRetry, retryableDownloadError, downloadVideoWithRetry, SANBAO_DOWNLOAD_RETRY_MS, SANBAO_DOWNLOAD_RETRY_STEP_MS, buildSanbaoImageBody, sanbaoImageResultOf, sanbaoImagePollState, bibleStyleAnchor, build6789VideoBody, api6789SizeOf, api6789ImageCap, api6789TaskIdOf, api6789StatusOf, api6789VideoUrlOf, api6789ErrorOf, api6789PollState, needs6789MediaHint };
           // 按镜头切段（分段生成本身就是最容易出错的地方）：规划器 + 强弱模型分流 + 节点段区间解析
           // 供 scripts/test-segment-plan.mjs 直接断言
           window.__DSH_IC_SEGMENT__ = { planShotSegments, isCutPoint, segmentNeedsHardFrame, videoSegmentOf, shotContinuityPlan, detectCombatScene, shotIsCombat, combatContractAddendum, combatCausalityText, validateCombatGeometry, COMBAT_ACTION_LEXICON, detectMovementScene, movementContractAddendum, MOVEMENT_ACTION_LEXICON };

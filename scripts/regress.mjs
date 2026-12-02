@@ -58,6 +58,7 @@ const SUITE = [
   { name: 'test-image-upload.mjs', desc: 'IC-04 参考图上传三件套（嗅探/原始尺寸/登记重试）' },
   { name: 'test-vendor-detect.mjs', desc: 'IC-03 视频厂商识别/前缀归一化/未知厂商降级' },
   { name: 'test-video-refs.mjs', desc: '视频参考矩阵：vref 采集 / 首尾帧互斥降级 / Seedance·Wan·H3 / Vidu·Runway·Veo·PixVerse·MiniMax 字段与上限' },
+  { name: 'test-video-payloads.mjs', desc: '视频参考请求体行为级回归：真实 apiVideo + fetch 桩，逐厂商断言字段/上限/首帧互斥（零费用）' },
   { name: 'test-combat-semantics.mjs', desc: '战斗语义：按场检测/契约块/因果句/几何校验/漂移守卫/词表与 3D 姿势对齐' },
   { name: 'test-video-prompt-fields.mjs', desc: '视频提示词字段完整性：camera/timeBeats/vfx/打斗因果，结构化与回退两条路径同源' },
   { name: 'test-movement-semantics.mjs', desc: '移动/追逐语义：按场检测/契约块/漂移守卫/词表与 3D 姿势对齐' },

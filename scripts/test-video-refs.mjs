@@ -136,6 +136,8 @@ for (const fnName of ['seedanceVideo', 'minimaxv2', 'wan']) {
 ok(/rawRefs\.length \|\| audioRefs\.length \|\| videoRefs\.length/.test(src), 'seedanceVideo 首帧降级条件缺 videoRefs');
 ok(/refs\.length > 0 \|\| auds\.length > 0 \|\| vids\.length > 0/.test(src), 'minimaxv2 refMode 缺 videoRefs');
 ok(/hasRefMedia\s*=\s*rawRefs\.length > 0 \|\| videoRefs\.length > 0/.test(src), 'wan 首帧降级条件缺 videoRefs');
+ok(/Wan 不支持首帧与参考视频混用/.test(runnerBody('wan')), 'Wan 视频参考 + 首帧缺可见降级告警');
+ok(/H3 不支持首帧与参考视频混用/.test(runnerBody('minimaxv2')), 'H3 视频参考 + 首帧缺可见降级告警');
 
 // ---------------- ④b P3 逐厂商矩阵：字段 / 上限 / 互斥降级 ----------------
 const MATRIX = [
