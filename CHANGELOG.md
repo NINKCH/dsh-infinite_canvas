@@ -6,6 +6,8 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+## [0.21.4] — 2026-12-03
+
 ### Added
 - **Video references end to end (P1).** Video nodes now expose a dedicated
   **Reference video** input port next to the first-frame port. References are
