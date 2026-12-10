@@ -116,6 +116,8 @@ if (unrelHasEntries) {
 // 0.21.0 已发布：其覆盖清单随发版全部转入已发布段核对，未发版清单从此重新累积。
 // （旧条目 84b4e23…37f2049 已随 0.21.0 进入 main，保留会报「不在 main..dev」。）
 const COVERAGE = [
+  // 0.21.6 fix：edits 尺寸按像素换算 + OpenAI 参考图自动改道
+  { sha: 'f203205', keys: [/Image edits no longer ignore|clarity preset|images\/edits|edit size/i] },
   // 0.21.5 feature branch：@ 引用 / 暂停保留帧 / 截帧 / 历史版本
   { sha: '491edad', keys: [/@ references|wired assets|auto-link|frame grab|history badge|paused\/ended videos/i] },
   { sha: 'd3e6b48', keys: [/actor spec|actor-spec|facial-morph|export-to-character/i] },
