@@ -1142,8 +1142,9 @@ function revealCanvasInRight() {
       'delProjectWarn': '将删除该项目及其全部资产（共 {n} 个），且无法恢复。请输入项目名以确认：',
       'delProjectInput': '项目名',
       'imgMode': '参考图模式',
-      'modeGenerations': '生图 /images/generations（支持多参考图）',
-      'modeEdits': '参考图编辑 /images/edits（多参考图上传）',
+      'modeGenerations': '生图 /images/generations（参考图仅部分模型生效）',
+      'modeEdits': '参考图编辑 /images/edits（OpenAI/NewAPI 多参考图推荐）',
+      'imgModeHint': 'OpenAI gpt-image / dall-e-2 带参考图会自动改走 /images/edits；generations 的参考图支持取决于模型（如 Gemini 图像模型）。',
       'modeCompshare': '优云智算任务式 /image/v1/tasks（Qwen-Image，参考图登记 + 提示词优化）',
       'modeSanbao': '三宝图片任务 /openapi/v1/images（异步任务，任务 id 可回查；baseUrl 命中 sanbaobeauty.com 自动生效）',
       'catMismatch': '提示：资产分类为「{a}」，端口期望「{b}」，已保留连接',
@@ -2515,8 +2516,9 @@ function revealCanvasInRight() {
       'delProjectWarn': 'This deletes the project and all its assets ({n}). Type the project name to confirm:',
       'delProjectInput': 'Project name',
       'imgMode': 'Reference mode',
-      'modeGenerations': 'image /images/generations (with references)',
-      'modeEdits': 'image edit /images/edits (multi-reference upload)',
+      'modeGenerations': 'image /images/generations (references only on some models)',
+      'modeEdits': 'image edit /images/edits (recommended for OpenAI/NewAPI multi-reference)',
+      'imgModeHint': 'OpenAI gpt-image / dall-e-2 with references auto-routes to /images/edits; generations reference support depends on the model (e.g. Gemini image models).',
       'modeCompshare': 'Compshare task /image/v1/tasks (Qwen-Image, reference upload)',
       'modeSanbao': 'Sanbao image task /openapi/v1/images (async task with queryable task id; auto-enabled when baseUrl hits sanbaobeauty.com)',
       'catMismatch': 'Note: asset category is "{a}", port expects "{b}". Connected anyway.',
@@ -7747,13 +7749,19 @@ function queueThumb(assetId) {
       if (!sanbaoRoute) { try { sanbaoRoute = /(^|\.)sanbaobeauty\.com$/i.test(new URL(base).hostname); } catch { /* URL 异常由后续流程报错 */ } }
       if (sanbaoRoute) return await sanbaoImageTask(prompt, refs, s, opts);
       const upstreamTimeout = Number(s.timeoutMs) > 0 ? Number(s.timeoutMs) : 120000; // 商汤等同步接口 20s+，默认 120s
-      // 参考图编辑模式：multipart 上传到 /images/edits（OpenAI gpt-image-1 兼容）
-      if (refs.length && s.mode === 'edits') {
+      // 参考图编辑模式：multipart 上传到 /images/edits（OpenAI gpt-image-1 兼容）。
+      // gpt-image / chatgpt-image / dall-e-2 带参考图时，即使 provider 选了 generations，也必须改走 edits：
+      // generations 端点没有标准图输入通道，会静默丢弃参考图（实测 NewAPI 200 但不使用参考图）。
+      const useEdits = refs.length > 0 && (s.mode === 'edits' || isOpenAiImageEditModel(s.model));
+      if (useEdits) {
+        if (refs.length && s.mode !== 'edits' && opts && typeof opts.warn === 'function') {
+          opts.warn('检测到 OpenAI 图像模型 + 参考图：已自动使用 /images/edits（generations 不支持参考图）');
+        }
         const fd = new FormData();
         if (s.model) fd.append('model', s.model);
         fd.append('prompt', prompt);
         fd.append('n', '1');
-        const editSize = String((opts && opts.size) || s.size || '').trim();
+        const editSize = imageRequestSize(s, opts);
         if (editSize) fd.append('size', editSize);
         if (opts && opts.background) fd.append('background', String(opts.background));
         fd.append('watermark', 'false'); // 稳定默认：去水印优先（与 generations 路径一致）
@@ -7790,10 +7798,8 @@ function queueThumb(assetId) {
       }
       // 响应格式：留空 = 用 API 默认（响应解析同时支持 b64_json 与 url）
       if (String(s.responseFormat || '').trim()) body.response_format = String(s.responseFormat).trim();
-      // 尺寸：留空 = 按节点上的「清晰度 × 比例」计算；填了就用你配置的值
-      const sizeOverride = String(s.size || '').trim();
-      if (sizeOverride) body.size = sizeOverride;
-      else { const dims = imageDimsFor(opts); body.size = `${dims.w}x${dims.h}`; }
+      // 尺寸：合法像素 size / auto 优先；清晰度档位（1K/2K/4K）按节点比例换算成 WxH
+      body.size = imageRequestSize(s, opts);
       // 厂商专属扩展参数最后合并（可覆盖以上任何字段）：换厂商不需要改代码
       if (extra) Object.assign(body, extra);
       // 发送（含一次字段校验型 400 的自愈重试）：有些厂商把 /images/generations 转成自己的
@@ -11365,6 +11371,21 @@ function queueThumb(assetId) {
     function imageDimsFor(opts) {
       const base = { '1K': 1024, '2K': 2048, '4K': 4096 }[(opts && opts.size) || '2K'] || 2048;
       return dimsFromRatio(opts && opts.ratio, base, base);
+    }
+    /** OpenAI 图像编辑模型：gpt-image / chatgpt-image / dall-e-2 带图必须走 /images/edits。
+     *  dall-e-3 不支持 edits；Gemini 等非 OpenAI 图像模型保留 generations 的参考图通道。 */
+    function isOpenAiImageEditModel(model) {
+      return /^(gpt-image|chatgpt-image|dall-e-2)/i.test(String(model || '').trim());
+    }
+    /** 图片请求的 size：合法像素尺寸 / auto 优先；1K/2K/4K 只是清晰度档位，必须换算成 WxH。
+     *  供应商级 s.size 优先于节点 opts.size；节点 opts.size 只在它是合法 WxH 时生效（图像工具用）。 */
+    function imageRequestSize(s, opts) {
+      const providerSize = String((s && s.size) || '').trim();
+      if (providerSize === 'auto' || /^\d+x\d+$/.test(providerSize)) return providerSize;
+      const nodeSize = String((opts && opts.size) || '').trim();
+      if (nodeSize === 'auto' || /^\d+x\d+$/.test(nodeSize)) return nodeSize;
+      const dims = imageDimsFor(opts);
+      return `${dims.w}x${dims.h}`;
     }
     function videoDimsFor(opts, limits) {
       const base = { '480P': 480, '720P': 720, '1080P': 1080 }[(opts && opts.resolution) || '720P'] || 720;
@@ -24896,7 +24917,8 @@ const DIRECTOR_KEY_HELP = [
                     h('option', { value: 'generations' }, T('modeGenerations')),
                     h('option', { value: 'edits' }, T('modeEdits')),
                     h('option', { value: 'compshare' }, T('modeCompshare')),
-                    h('option', { value: 'sanbao' }, T('modeSanbao')))),
+                    h('option', { value: 'sanbao' }, T('modeSanbao'))),
+                  h('div', { className: 'dshic-hint', style: { marginTop: 4 } }, T('imgModeHint'))),
               ] : kind === 'video' ? [
                 (detectVideoVendor(p) === 'openai' || detectVideoVendor(p) === 'seedance') ? h(Field, { key: 'of', label: T('vidOutFormat'), value: p.outputFormat || '', onChange: (v) => patchProvider(p.id, 'outputFormat', v), placeholder: 'mp4（留空不发送）' }) : null,
                 (detectVideoVendor(p) === 'openai' || detectVideoVendor(p) === 'seedance') ? h('label', { key: 'ga', className: 'dshic-row', style: { gap: 6, fontSize: 11 } },

@@ -6,6 +6,9 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+### Fixed
+- **Image edits no longer ignore the node aspect ratio (NewAPI/OpenAI).** The edits branch sent the clarity preset (`2K`) as `size`, which NewAPI treated as a square request. It now converts clarity × ratio to pixel dimensions (`2K` + 9:16 → 1152×2048), honors a valid provider `WxH` / `auto` override, and never sends `1K/2K/4K` as `size`. OpenAI image models with references now auto-route to `/images/edits` even when the provider mode is `generations`, because generations silently drops reference images; Gemini image models keep their generations reference path.
+
 ## [0.21.5] — 2026-12-10
 
 ### Added
