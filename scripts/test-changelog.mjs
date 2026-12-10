@@ -114,6 +114,8 @@ if (unrelHasEntries) {
 // OBS-1 硬要求（QA 判据）：清单**手工维护**，绝不从 `git log` 动态生成——动态清单会自证
 // （脚本生成的清单当然自己全中，"缺一必红"退化成摆设）。数量相等 + 逐 sha 关键词命中，两条都拦。
 const COVERAGE = [
+  // 0.21.5 feature branch：@ 引用 / 暂停保留帧 / 截帧 / 历史版本
+  { sha: '491edad', keys: [/@ references|wired assets|auto-link|frame grab|history badge|paused\/ended videos/i] },
   // 0.20.5 已发布（2026-11-11）：历史行随发版清零（记录已在 [0.20.5] 段）。
   // 当前未发版：3D-BOX 第一批 + 第二排（四/十二方位截图 + 自然语言改景）。
   { sha: '84b4e23', keys: [/3D-BOX|one-line previz|scene preset|camera move|scene presets|director style/i] },
