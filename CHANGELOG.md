@@ -274,6 +274,7 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 - (nothing in this cycle yet)
 
 ### Fixed
+- **Image edits no longer ignore the node aspect ratio (NewAPI/OpenAI).** The edits branch sent the clarity preset (`2K`) as `size`, which NewAPI treated as a square request. It now converts clarity × ratio to pixel dimensions (`2K` + 9:16 → 1152×2048), honors a valid provider `WxH` / `auto` override, and never sends `1K/2K/4K` as `size`. OpenAI image models with references now auto-route to `/images/edits` even when the provider mode is `generations`, because generations silently drops reference images; Gemini image models keep their generations reference path.
 - **Storyboard generation no longer dies with `zh is not defined`.** The
   combat geometry check added with the combat-causality work referenced a
   locale flag that was never declared in `genStoryboardNode`. Every storyboard

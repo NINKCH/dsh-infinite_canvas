@@ -130,6 +130,7 @@ const SUITE = [
   { name: 'test-llm-vision.mjs', desc: '视觉输入契约：dataURL → 宿主附件 → image content block；纯文本零影响' },
   { name: 'test-subjects.mjs', desc: '跨项目角色库：全局存储 / 通用资产复制 / 应用接线 / 生成器入口 / 官方模板' },
   { name: 'test-image-tools.mjs', desc: '图像工具：能力注册表 / 超分 / 抠图 / 扩图 / 多角度 / 打光 / 透明底' },
+  { name: 'test-image-edit-size.mjs', desc: '图片 edits：清晰度档位→像素 size / 供应商 size / gpt-image 自动改道 / Gemini 保留 generations' },
   { name: 'test-workflows.mjs', desc: '工作流工具箱：快照插入 / 连线重映射 / 缺失资产占位 / 再保存' },
   { name: 'test-dam.mjs', desc: '资产库 DAM：ZIP 字节结构 / UTF-8 文件名 / CRC32 / tags+folder 落库与筛选' },
   { name: 'test-host-contract.mjs', desc: '宿主契约：最小 ctx 同步注册 34 工具 / 9 路由；增强服务缺失可降级' },
