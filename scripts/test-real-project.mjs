@@ -45,7 +45,7 @@ function grab(name) {
   }
   throw new Error('配平失败 ' + name);
 }
-const fnSrc = ['dlgList', 'shotVisualText', 'shotContinuityPlan', 'shotContinuityBlock', 'storyboardContinuityNote',
+const fnSrc = ['normMentionName', 'dlgList', 'shotVisualText', 'shotContinuityPlan', 'shotContinuityBlock', 'storyboardContinuityNote',
   'frameAnchorText', 'subjectInfoFromRef', 'condenseDesc', 'voiceFromDesc', 'entityBibleBlock',
   'shotIsCombat', 'combatCausalityText', 'shotActionDetailParts', 'buildStructuredVideoPrompt', 'matchBibleEntity', 'entityLabelOf', 'bibleStyleAnchor'].map(grab).join('\n\n');
 

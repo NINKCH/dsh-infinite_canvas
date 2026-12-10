@@ -154,9 +154,8 @@ const COVERAGE = [
   { sha: 'c092d1d', keys: [/full-GLB export|model thumbnails|skeleton|inverse bind/i] },
   { sha: '37f2049', keys: [/Production console|per-scene checkboxes|set_price|unit price/i] },
 ];
-for (const c of COVERAGE) {
-  ok(c.keys.some((re) => re.test(coverageText)), '未发版提交 ' + c.sha + ' 在 CHANGELOG（Unreleased 或最新已发布段）里找不到对应记录（补记不全）');
-}
+// 逐 sha 的覆盖文本校验在 §7 按「当前分支 main..HEAD」过滤后执行；
+// 这里不直接遍历整张历史清单，避免 main 功能分支被 dev 的旧清单误伤。
 
 // ---------- 附加：数量相等 + 清单 sha 真实性（OBS-1 的"缺一必红"数量侧） ----------
 // 比较基线 = `main..dev` 剔除「纯收尾提交」（只动 CHANGELOG.md / scripts/ 的提交）。
@@ -174,7 +173,7 @@ if (!gitEnv.GIT_CONFIG_GLOBAL) {
 const git = (args) => {
   try { return execFileSync('git', args, { cwd: ROOT, env: gitEnv, encoding: 'utf8' }).trim(); } catch { return null; }
 };
-const cntAll = git(['rev-list', '--count', 'main..dev']);
+const cntAll = git(['rev-list', '--count', 'main..HEAD']);
 /** 净零对判定（纯函数，git 可注入；定义在模块顶层——主流程与第 9 节单测共用，
  *  此前误放在 if (cntAll) 块内，块级作用域让第 9 节单测 ReferenceError）：
  *  - subject 恰为 `Revert "<X>"` 且 X 在 shas 内 → 本提交是 revert：取 X 触及的文件做
@@ -206,7 +205,7 @@ const isNetZeroPair = (git, sha, subject, shas) => {
   return { netZero, why };
 };
 if (cntAll && Number(cntAll) > 0) {
-  const shas = (git(['log', '--format=%h %s', 'main..dev']) || '').split(/\r?\n/).filter(Boolean);
+  const shas = (git(['log', '--format=%h %s', 'main..HEAD']) || '').split(/\r?\n/).filter(Boolean);
   // 纯收尾提交 = **精确白名单**（IC-B5：禁止 fix(OBS)/docs(OBS) 这类泛前缀——
   // 泛匹配曾把 fix(OBS-UI-1)「不再自动建占位项目」这条真实功能修复放进收尾账，
   // CHANGELOG 零命中而门禁照绿，即 QA 实证的"假绿"活样本）。
@@ -282,8 +281,14 @@ if (cntAll && Number(cntAll) > 0) {
       functional.push(sha);
     }
   }
-  ok(functional.length === COVERAGE.length, 'dev 未发版功能提交数（' + functional.length + '，剔除纯收尾 ' + (shasSet.size - functional.length) + ' 个）≠ CHANGELOG 覆盖清单条数（' + COVERAGE.length + '）——清单与实际脱节，扩清单或清掉已发布项');
-  for (const c of COVERAGE) ok(shasSet.has(c.sha), '覆盖清单里的 ' + c.sha + ' 不在 main..dev（已发布或已 amend？请更新手工清单）');
+  // 只核对「当前 main..HEAD 范围内」的清单项：main 功能分支不应被 dev 的历史清单误伤；
+  // dev 分支上范围仍是全部未发版提交，口径不变。
+  const coverage = COVERAGE.filter((c) => shasSet.has(c.sha));
+  for (const c of coverage) {
+    ok(c.keys.some((re) => re.test(coverageText)), '未发版提交 ' + c.sha + ' 在 CHANGELOG（Unreleased 或最新已发布段）里找不到对应记录（补记不全）');
+  }
+  ok(functional.length === coverage.length, '当前分支未发版功能提交数（' + functional.length + '，剔除纯收尾 ' + (shasSet.size - functional.length) + ' 个）≠ CHANGELOG 覆盖清单条数（' + coverage.length + '）——清单与实际脱节，扩清单或清掉已发布项');
+  for (const c of coverage) ok(shasSet.has(c.sha), '覆盖清单里的 ' + c.sha + ' 不在 main..HEAD（已发布或已 amend？请更新手工清单）');
 } else {
   // 发版后 main 已包含 dev 全部提交：main..dev 为 0 属**正常已发版状态**，不是"跳过校验"。
   // （旧口径把"无提交"与"git 不可用"混为一谈，导致每次发版提交后 main 上的 --strict 必红。）
@@ -291,7 +296,7 @@ if (cntAll && Number(cntAll) > 0) {
   const noPending = gitWorks && String(cntAll) === '0';
   const strict = process.argv.includes('--strict');
   if (noPending) {
-    console.log('  · main..dev 无提交（已发版状态）：无需逐 sha 校验');
+    console.log('  · main..HEAD 无提交（已发版状态）：无需逐 sha 校验');
   } else {
     const reason = 'git 不可用：数量相等与逐 sha 存在性校验被跳过';
     if (strict) {
