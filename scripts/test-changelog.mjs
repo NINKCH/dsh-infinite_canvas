@@ -114,6 +114,8 @@ if (unrelHasEntries) {
 // OBS-1 硬要求（QA 判据）：清单**手工维护**，绝不从 `git log` 动态生成——动态清单会自证
 // （脚本生成的清单当然自己全中，"缺一必红"退化成摆设）。数量相等 + 逐 sha 关键词命中，两条都拦。
 const COVERAGE = [
+  // 0.21.6 fix：edits 尺寸按像素换算 + OpenAI 参考图自动改道
+  { sha: '9e00892', keys: [/Image edits no longer ignore|clarity preset|images\/edits|edit size/i] },
   // 0.21.5 feature branch：@ 引用 / 暂停保留帧 / 截帧 / 历史版本
   { sha: '491edad', keys: [/@ references|wired assets|auto-link|frame grab|history badge|paused\/ended videos/i] },
   // 0.20.5 已发布（2026-11-11）：历史行随发版清零（记录已在 [0.20.5] 段）。
