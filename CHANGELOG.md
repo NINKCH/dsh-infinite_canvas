@@ -6,6 +6,8 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+## [0.21.5] — 2026-12-10
+
 ### Added
 - **@ references can point at wired assets.** The mention menu now lists the series bible plus the image/video assets already wired into the node's `ref`/`vref` ports, with `[图]`/`[影]` prefixes. Unwired canvas assets stay out of the menu; wired assets are inserted in a MENTION_RE-safe form.
 - **Prompt binding for mentions.** `@name@` that hits a wired reference image/video is sent to the vendor as `name（[图N]）` / `name（[视频N]）`; bible entities are stripped to plain names; unknown mentions keep their `@name@` text.
