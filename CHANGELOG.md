@@ -6,6 +6,8 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+## [0.21.5] — 2026-12-10
+
 ### Added
 - **Custom media providers as AI-generated single-file adapters.** A provider
   is now one `.js` file with literal `id/label/fields/models` metadata plus
