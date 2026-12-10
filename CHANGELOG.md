@@ -6,8 +6,6 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
-## [0.21.5] — 2026-12-10
-
 ### Added
 - **Custom media providers as AI-generated single-file adapters.** A provider
   is now one `.js` file with literal `id/label/fields/models` metadata plus
@@ -272,15 +270,8 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   clickable. The 16:9 import card and the legacy editor dialog cap their height
   to the space below that bar instead of 92vh / 90vh.
 
-- **@ references can point at wired assets.** The mention menu now lists the series bible plus the image/video assets already wired into the node's `ref`/`vref` ports, with `[图]`/`[影]` prefixes. Unwired canvas assets stay out of the menu; wired assets are inserted in a MENTION_RE-safe form.
-- **Prompt binding for mentions.** `@name@` that hits a wired reference image/video is sent to the vendor as `name（[图N]）` / `name（[视频N]）`; bible entities are stripped to plain names; unknown mentions keep their `@name@` text.
-- **Optional auto-link from @mentions.** A new setting (default on) wires clearly named image nodes into `ref` before preview/generation, with a toast and undo support; it can be turned off in Settings.
-- **Frame grab from any video point.** A dialog exports the current frame as a PNG at the video's native resolution, saves it as an image asset and creates a new image node. The entry is available in both the video controls bar and the action footer, so it remains reachable after pausing.
-- **Video history badge.** Video nodes with more than one result show a version-count badge that opens a centered history panel; clicking a thumbnail switches the node to that version.
-
 ### Changed
-- **Paused/ended videos keep the current frame.** Once a video has played, pausing or ending keeps the `<video>` element and shows the controls bar (scrubbing stays available) instead of falling back to the first-frame poster. Never-played nodes still render only the poster.
-- **@ highlighting only covers legal references.** In prompt inputs, only bible entities and wired assets render as blue mentions; unknown or unwired `@name@` stays as plain text. Read-only previews keep the previous all-highlight behavior.
+- (nothing in this cycle yet)
 
 ### Fixed
 - **Storyboard generation no longer dies with `zh is not defined`.** The
@@ -326,6 +317,23 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   `actor-spec.js` by a consistency test; and the five new test suites are
   now part of the regression gate (105 checks).
 
+### Internal
+- Added `test-video-history`, `test-frame-grab`; extended `test-mentions`, `test-node-layout` and `test-canvas-perf` for wired mentions, prompt binding, native frame grab, paused-frame retention and history invariants.
+
+## [0.21.5] — 2026-12-10
+
+### Added
+- **@ references can point at wired assets.** The mention menu now lists the series bible plus the image/video assets already wired into the node's `ref`/`vref` ports, with `[图]`/`[影]` prefixes. Unwired canvas assets stay out of the menu; wired assets are inserted in a MENTION_RE-safe form.
+- **Prompt binding for mentions.** `@name@` that hits a wired reference image/video is sent to the vendor as `name（[图N]）` / `name（[视频N]）`; bible entities are stripped to plain names; unknown mentions keep their `@name@` text.
+- **Optional auto-link from @mentions.** A new setting (default on) wires clearly named image nodes into `ref` before preview/generation, with a toast and undo support; it can be turned off in Settings.
+- **Frame grab from any video point.** A dialog exports the current frame as a PNG at the video's native resolution, saves it as an image asset and creates a new image node. The entry is available in both the video controls bar and the action footer, so it remains reachable after pausing.
+- **Video history badge.** Video nodes with more than one result show a version-count badge that opens a centered history panel; clicking a thumbnail switches the node to that version.
+
+### Changed
+- **Paused/ended videos keep the current frame.** Once a video has played, pausing or ending keeps the `<video>` element and shows the controls bar (scrubbing stays available) instead of falling back to the first-frame poster. Never-played nodes still render only the poster.
+- **@ highlighting only covers legal references.** In prompt inputs, only bible entities and wired assets render as blue mentions; unknown or unwired `@name@` stays as plain text. Read-only previews keep the previous all-highlight behavior.
+
+### Fixed
 - **History switching now shares one implementation.** The node badge and “More → History” both call `switchHistoryVersion`, normalize `status/error/demo`, invalidate the previous version's tail-frame cache (`last`/`tailpick`), recalculate the node box, and push an undo step.
 - **AutoLink matching is normalization-aware.** It now ignores case/spaces, skips single-character names and nodes without an `assetId`, and only matches clear name prefixes, so `@主持人@` no longer pulls in `主持人2`.
 - **Typing a mention query no longer leaves duplicated text.** Selecting a candidate after typing `@query` replaces the whole typed fragment instead of only the `@`.
