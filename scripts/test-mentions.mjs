@@ -14,11 +14,12 @@ const body = m[1];
 const catLabel = (c) => ({ character: '角色', scene: '场景', prop: '道具', general: '通用' }[c] || '通用');
 const effLang = () => 'zh';
 const factory = new Function('catLabel', 'effLang', body + `
-  return { parseMentions, highlightMentions, stripMentionMarks, matchBibleEntity, assetBelongsToEntity, entityLabelOf, entityCategoryOf, buildEffectivePrompt, assetNameFor, nowStamp, repairUnclosedMentions, bibleNames, subjectInfoFromRef, condenseDesc, voiceFromDesc, buildStructuredVideoPrompt, shotContinuityPlan, shotContinuityBlock, storyboardContinuityNote, frameAnchorText, tailFrameScore, frameSeamMetrics, seamVerdict, buildAssetSheetPrompt, assetSheetNodeSpec, categoryFromName };
+  return { parseMentions, highlightMentions, stripMentionMarks, matchBibleEntity, assetBelongsToEntity, entityLabelOf, entityCategoryOf, buildEffectivePrompt, assetNameFor, nowStamp, repairUnclosedMentions, bibleNames, subjectInfoFromRef, condenseDesc, voiceFromDesc, buildStructuredVideoPrompt, shotContinuityPlan, shotContinuityBlock, storyboardContinuityNote, frameAnchorText, tailFrameScore, frameSeamMetrics, seamVerdict, buildAssetSheetPrompt, assetSheetNodeSpec, categoryFromName, normMentionName, mentionUsableName, wiredMentionCandidates, autoLinkImageIds, insertMentionText };
 `);
 const api = factory(catLabel, effLang);
 
 const errs = [];
+const ok = (c, label) => { if (!c) errs.push(label); };
 const eq = (a, b, label) => { if (JSON.stringify(a) !== JSON.stringify(b)) errs.push(`${label}\n    期望 ${JSON.stringify(b)}\n    实际 ${JSON.stringify(a)}`); };
 
 const bible = {
@@ -336,6 +337,80 @@ eq(api.bibleNames({ characters: [{ name: '林晚' }], scenes: [{ name: '楼道' 
   const orphan = api.assetSheetNodeSpec('prop', '未登记物件', b2, true);
   if (!orphan.prompt.includes('未登记物件')) errs.push('未登记资产的提示词应带上名称兜底');
   if (!orphan.prompt.includes('按名称与常识绘制')) errs.push('未登记资产应明确告知无外观描述');
+}
+
+// 11) @ 引用扩展：候选只含已连入资产 / 合法高亮 / 送厂编号 / 自动补连匹配 / 输入 @ 插入
+{
+  eq(api.normMentionName(' 角色-陈拾 参考 '), '角色-陈拾参考', '名称归一：去空格 + 小写');
+  eq(api.mentionUsableName('角色-陈拾 参考'), '角色-陈拾参考', '候选名带空格时压成可识别形式');
+  eq(api.mentionUsableName('A@B'), '', '含 @ 的名称不可作为候选');
+
+  const bible2 = {
+    characters: [{ name: '小E', desc: '' }, { name: 'AI 主持人', desc: '' }],
+    scenes: [], props: [],
+  };
+  eq(api.matchBibleEntity('AI主持人', bible2).name, 'AI 主持人', '压空格的设定集名仍能命中实体');
+
+  const graph = {
+    nodes: {
+      v1: { id: 'v1', type: 'video', data: {} },
+      i1: { id: 'i1', type: 'image', data: { label: '角色-陈拾 参考', assetId: 'a1' } },
+      i2: { id: 'i2', type: 'image', data: { label: '道具 话筒', assetId: 'a2' } },
+      v2: { id: 'v2', type: 'video', data: { label: '雨巷实拍', assetId: 'v3' } },
+    },
+    edges: [
+      { fromNode: 'i1', toNode: 'v1', toPort: 'ref' },
+      { fromNode: 'v2', toNode: 'v1', toPort: 'vref' },
+    ],
+  };
+  const cand = api.wiredMentionCandidates('v1', graph, bible2);
+  eq(cand.names, ['小E', 'AI主持人', '角色-陈拾参考', '雨巷实拍'], '候选 = 设定集 ∪ 本节点已连入（压空格）');
+  ok(!cand.names.includes('道具话筒'), '未连线的画布图片不进 @ 候选');
+  eq(cand.kinds['角色-陈拾参考'], '图', '已连 ref 的图片标记为图');
+  eq(cand.kinds['雨巷实拍'], '影', '已连 vref 的视频标记为影');
+  ok(!cand.kinds['小E'], '设定集实体不加资产类型前缀');
+
+  const graph2 = {
+    nodes: {
+      v1: { id: 'v1', type: 'video', data: {} },
+      i1: { id: 'i1', type: 'image', data: { label: '角色-陈拾 参考 12-07', assetId: 'a1' } },
+      i2: { id: 'i2', type: 'image', data: { label: '空图' } },
+      i3: { id: 'i3', type: 'image', data: { label: '主持人2', assetId: 'a3' } },
+      i4: { id: 'i4', type: 'image', data: { label: '主持人 参考', assetId: 'a4' } },
+    },
+    edges: [],
+  };
+  eq(api.autoLinkImageIds('v1', graph2, '@角色-陈拾参考@'), ['i1'], '自动补连命中带时间戳的图片节点');
+  eq(api.autoLinkImageIds('v1', graph2, '@空图@'), [], '无 assetId 的空节点不自动连');
+  eq(api.autoLinkImageIds('v1', graph2, '@雨@'), [], '单字名不参与自动补连');
+  eq(api.autoLinkImageIds('v1', graph2, '@主持人@'), ['i4'], '仅前缀相同但边界不清的名称不自动连（主持人2 不连、主持人 参考 连）');
+
+  eq(api.insertMentionText('abc@陈', 5, 5, '陈拾', 3), { value: 'abc@陈拾@', caret: 7 }, '输入 @ 后选中候选：整体替换手打的 @查询词');
+  eq(api.insertMentionText('abc', 3, 3, '陈拾', -1), { value: 'abc@陈拾@', caret: 7 }, '点按钮插入：不动已有文本');
+  eq(api.insertMentionText('@小E@@', 5, 5, '陈拾', -1), { value: '@小E@@@陈拾@', caret: 9 }, '按钮插入不吞上一个引用的闭合 @');
+
+  const hl1 = api.highlightMentions('@角色-陈拾参考@ @不存在@', ['角色-陈拾参考']);
+  ok(hl1.includes('dshic-mention') && hl1.includes('角色-陈拾参考'), '白名单命中：蓝色高亮');
+  ok(hl1.includes('@不存在@'), '白名单未命中：保留 @名@ 原文');
+  ok(!api.highlightMentions('@任意@', []).includes('dshic-mention'), '空白名单：全部纯文本');
+
+  const refs2 = [{ name: '角色-陈拾 参考 12-07' }];
+  const eff2 = api.buildEffectivePrompt('@角色-陈拾参考@ @小E@ @不存在@ @雨巷实拍@', refs2, [], bible2, false, { atVideoNames: ['雨巷实拍 12-07'] });
+  ok(eff2.includes('角色-陈拾参考（[图1]）'), '送厂：已连图片双写 [图N]');
+  ok(!eff2.includes('@小E@') && eff2.includes('小E'), '送厂：设定集实体只去 @');
+  ok(eff2.includes('@不存在@'), '送厂：未命中的引用保留原文');
+  ok(eff2.includes('雨巷实拍（[视频1]）'), '送厂：已连视频双写 [视频N]');
+  const eff3 = api.buildEffectivePrompt('@角色-陈拾参考@', refs2, [], bible2, false, { picOffset: 1 });
+  ok(eff3.includes('角色-陈拾参考（[图2]）'), '送厂：续帧降级 picOffset 偏移正确');
+
+  // 接线契约：设置默认开、预览与 run 同源、输入框白名单/光标候选/关闭回调
+  ok(/autoLinkOnGenerate: true/.test(src), '自动补连设置缺少默认开启');
+  ok(/autoLinkOnGenerate: s\.autoLinkOnGenerate !== false/.test(src), '自动补连设置读取未按默认开处理');
+  ok(/if \(loadSettings\(\)\.autoLinkOnGenerate !== false\) autoLinkPromptRefs\(n\.id, prompt\)/.test(src), '生成路径未接自动补连设置');
+  ok(/if \(loadSettings\(\)\.autoLinkOnGenerate !== false\) autoLinkPromptRefs\(n\.id, prompt\)/.test(src.slice(src.indexOf('async function previewVideoInputs'))), '预览路径未接自动补连设置');
+  ok(/knownNames: entityNames/.test(src), '主 prompt 未传合法引用白名单');
+  ok(/onAtKey: ensureAtOpen/.test(src) && /onAtDismiss: closeAt/.test(src), '输入 @ 弹候选/关闭回调未接线');
+  ok(/T\('autoLinkOnGenerate'\)/.test(src), '设置页缺少自动补连开关文案');
 }
 
 if (errs.length) {

@@ -646,6 +646,10 @@ function revealCanvasInRight() {
       'videoAutoLinkNone': '提示词里没有可匹配的 @名称@',
       'videoAutoLinkAdded': '已自动连接 {n} 张参考',
       'videoAutoLinkMiss': '有 @名称@ 但没有找到同名图片节点',
+      'atKindImage': '图',
+      'atKindVideo': '影',
+      'autoLinkOnGenerate': '生成前按 @名称 自动补参考连线',
+      'autoLinkOnGenerateHint': '只匹配命名明确的图片节点；会修改画布连线并记入撤销栈。',
       'videoFirstFrame': '首帧',
       'videoFirstFrameNoEdge': '先连一张首帧图片到 frame 端口',
       'videoFirstFrameDone': '已切换为首帧硬衔接',
@@ -1778,6 +1782,27 @@ function revealCanvasInRight() {
       'releaseNotes': '发布说明',
       'reloadPage': '刷新页面',
       'history': '历史版本',
+      'historyBadgeTitle': '历史生成记录：点选切回旧版本显示（共 {n} 个版本）',
+      'historyPanelTitle': '历史版本（最新在前，点缩略图切换）',
+      'historyPanelHint': '当前 #{k} / {n} 个版本',
+      'historyCurrent': '（当前）',
+      'historySwitchBusy': '正在生成中，暂不能切换历史版本（等本次生成结束）',
+      'historySwitched': '已切到历史版本 #{n}（该版本的尾帧参考已作废，续帧请重新生成它）',
+      'frameGrab': '截帧',
+      'frameGrabTitle': '截取视频帧为图片',
+      'frameGrabHint': '时间轴任选一点；截出的图片按视频原生分辨率保存（不是节点显示尺寸）。',
+      'frameGrabNoAsset': '该视频节点还没有产物',
+      'frameGrabReadFail': '视频读取失败',
+      'frameGrabNotReady': '视频尚未就绪（等元数据加载完）',
+      'frameGrabEncodeFail': '帧编码失败',
+      'frameGrabLoading': '视频加载中…',
+      'frameGrabTime': '时间 {t}s / {d}s',
+      'frameGrabNative': '原生分辨率 {w}×{h}',
+      'frameGrabWait': '等待视频元数据…',
+      'frameGrabWorking': '截取中…',
+      'frameGrabAction': '截取为图片节点',
+      'frameGrabDone': '已截取 {w}×{h} 原生帧 → 新图片节点（{t}s）',
+      'frameGrabAssetName': '{name} 截帧 {t}s',
       'unbind': '解除连线',
       'group': '分组',
       'createGroup': '创建分组（框住所选）',
@@ -2053,6 +2078,10 @@ function revealCanvasInRight() {
       'videoAutoLinkNone': 'No @name@ mentions to link',
       'videoAutoLinkAdded': 'Auto-linked {n} refs',
       'videoAutoLinkMiss': 'Mentions found, but no matching image nodes',
+      'atKindImage': 'IMG',
+      'atKindVideo': 'VID',
+      'autoLinkOnGenerate': 'Auto-link refs from @mentions before generating',
+      'autoLinkOnGenerateHint': 'Matches clearly named image nodes only; wires the canvas and is undoable.',
       'videoFirstFrame': 'First frame',
       'videoFirstFrameNoEdge': 'Wire a first-frame image into the frame port first',
       'videoFirstFrameDone': 'Switched to hard first-frame chaining',
@@ -3186,6 +3215,27 @@ function revealCanvasInRight() {
       'releaseNotes': 'release notes',
       'reloadPage': 'Reload page',
       'history': 'History',
+      'historyBadgeTitle': 'Generation history: click to switch back ({n} versions)',
+      'historyPanelTitle': 'History (newest first, click a thumbnail to switch)',
+      'historyPanelHint': 'Current #{k} / {n} versions',
+      'historyCurrent': '(current)',
+      'historySwitchBusy': 'Generation is running; wait for it to finish before switching history',
+      'historySwitched': 'Switched to version #{n}; its tail-frame reference is invalidated, regenerate it for continuation',
+      'frameGrab': 'Grab frame',
+      'frameGrabTitle': 'Grab a video frame as image',
+      'frameGrabHint': 'Pick any point on the timeline; the image is saved at the native video resolution, not the node display size.',
+      'frameGrabNoAsset': 'This video node has no result yet',
+      'frameGrabReadFail': 'Failed to read the video',
+      'frameGrabNotReady': 'Video is not ready yet (wait for metadata)',
+      'frameGrabEncodeFail': 'Frame encoding failed',
+      'frameGrabLoading': 'Loading video…',
+      'frameGrabTime': 'Time {t}s / {d}s',
+      'frameGrabNative': 'Native resolution {w}×{h}',
+      'frameGrabWait': 'Waiting for video metadata…',
+      'frameGrabWorking': 'Grabbing…',
+      'frameGrabAction': 'Grab as image node',
+      'frameGrabDone': 'Grabbed {w}×{h} native frame → new image node ({t}s)',
+      'frameGrabAssetName': '{name} frame {t}s',
       'unbind': 'Unlink',
       'group': 'Group',
       'createGroup': 'Group selection',
@@ -4340,6 +4390,12 @@ body[data-ds-dark-theme] .dshic-toast{border-color:var(--dsw-alias-border-l2);}
   background:var(--dsw-alias-bg-layer-2);display:flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-secondary);}
 .dshic-hist-thumb img,.dshic-hist-thumb video{width:100%;height:100%;object-fit:cover;display:block;}
 .dshic-hist-thumb.is-active{border-color:var(--dsw-alias-brand-primary);}
+/* 视频节点右上角「历史版本」角标 */
+.dshic-hist-btn{position:absolute;right:6px;top:6px;z-index:6;display:flex;align-items:center;gap:3px;height:20px;padding:0 6px;
+  border-radius:10px;border:1px solid var(--dshic-line2);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:10px;
+  font-weight:600;line-height:1;cursor:pointer;font-variant-numeric:tabular-nums;box-shadow:var(--dshic-shadow);}
+.dshic-hist-btn:hover{background:var(--dsw-alias-interactive-bg-hover);}
+.dshic-hist-btn:disabled{opacity:.45;cursor:default;}
 /* 分组框 */
 .dshic-group{position:absolute;box-sizing:border-box;border:1.5px dashed var(--dsw-alias-brand-primary);border-radius:14px;
   background:color-mix(in srgb,var(--dsw-alias-brand-primary) 6%,transparent);cursor:grab;pointer-events:auto;}
@@ -4739,6 +4795,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       customProviderConfigs: {},
       ttsProviders: [],  // [{id, name, baseUrl, apiKey, timeoutMs?, models: [{id, model, voice}]}] —— voice 每模型一个，timeoutMs 供应商级
       ttsStar: '',       // 'providerId|modelId'
+      autoLinkOnGenerate: true, // 生成/预览前按 @名称@ 自动补 ref 连线（可在设置里关闭）
       lang: '',        // '' = 跟随 Harness
     };
     function loadSettings() {
@@ -4754,6 +4811,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
         imageGen: { enabled: !!(s.imageGen && s.imageGen.enabled), provider: (s.imageGen && s.imageGen.provider) || '', model: (s.imageGen && s.imageGen.model) || '' },
         ttsProviders: Array.isArray(s.ttsProviders) ? s.ttsProviders : [],
         ttsStar: s.ttsStar || '',
+        autoLinkOnGenerate: s.autoLinkOnGenerate !== false,
         lang: s.lang || '',
         // 专家：缺字段/非法值/旧字段（skillScript/skillStoryboard）→ 一律回退 general，不报错
       };
@@ -5749,21 +5807,129 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       }
       return out;
     }
+    /** 名称归一：去空格 + 小写。@ 候选、送厂编号、自动补连统一用这一口径。 */
+    function normMentionName(x) {
+      return String(x || '').replace(/\s+/g, '').toLowerCase();
+    }
+    /** 把名称转成 MENTION_RE 能完整识别的形式：原名可用就保留，带空格则压成无空格形式；不可用返回 ''。 */
+    function mentionUsableName(raw) {
+      const cand = String(raw || '').trim();
+      if (!cand) return '';
+      const one = parseMentions('@' + cand + '@');
+      if (one.length === 1 && one[0].name === cand) return cand;
+      const squeezed = cand.replace(/\s+/g, '');
+      if (!squeezed || squeezed === cand) return '';
+      const two = parseMentions('@' + squeezed + '@');
+      return (two.length === 1 && two[0].name === squeezed) ? squeezed : '';
+    }
+    /** @ 候选：设定集实体 ∪ 本节点已连入的 ref/vref 资产节点名（未连线资产不进候选）。
+     *  返回 { names, kinds }；kinds 只记录连入资产，用于菜单 [图]/[影] 前缀。 */
+    function wiredMentionCandidates(nodeId, graph, bible) {
+      const g = graph || {};
+      const nodes = g.nodes || {};
+      const edges = g.edges || [];
+      const b = bible || {};
+      const bibleNames = [...(b.characters || []), ...(b.scenes || []), ...(b.props || [])]
+        .map((x) => mentionUsableName(x && x.name)).filter(Boolean);
+      const bibleSet = new Set(bibleNames.map(normMentionName));
+      const wired = [];
+      for (const e of edges) {
+        if (!e || String(e.toNode) !== String(nodeId)) continue;
+        if (e.toPort !== 'ref' && e.toPort !== 'vref') continue;
+        const src = nodes[e.fromNode];
+        if (!src || String(src.id) === String(nodeId)) continue;
+        const lb = String((src.data && (src.data.label || src.data.placeholderName)) || '').trim();
+        if (!lb) continue;
+        const use = mentionUsableName(lb);
+        if (!use) continue;
+        if (!wired.includes(use)) wired.push(use);
+      }
+      const kinds = {};
+      for (const nm of wired) {
+        if (!bibleSet.has(normMentionName(nm))) kinds[nm] = '图';
+      }
+      // vref 优先覆盖同名图（同名的图/影只保留一条候选，前缀以先连入的口径为准）
+      for (const e of edges) {
+        if (!e || String(e.toNode) !== String(nodeId) || e.toPort !== 'vref') continue;
+        const src = nodes[e.fromNode];
+        if (!src) continue;
+        const lb = String((src.data && (src.data.label || src.data.placeholderName)) || '').trim();
+        const use = mentionUsableName(lb);
+        if (use && !bibleSet.has(normMentionName(use))) kinds[use] = '影';
+      }
+      return { names: [...new Set([...bibleNames, ...wired])], kinds };
+    }
+    /** 名称与节点 label 的匹配：完全同名，或 label = 名称 + 时间戳/分隔符。
+     *  拒绝「主持人」命中「主持人2」这类边界不清的前缀。 */
+    function mentionMatchesLabel(label, name) {
+      const raw = String(label || '').trim();
+      const nm = String(name || '').trim();
+      const lb = normMentionName(raw);
+      const nn = normMentionName(nm);
+      if (!lb || !nn) return false;
+      if (lb === nn) return true;
+      if (!lb.startsWith(nn)) return false;
+      const rest = lb.slice(nn.length);
+      if (/^\d{1,4}[-/.]\d{1,2}/.test(rest)) return true; // 资产名 = 节点名 + MM-DD HH:MM
+      if (/^(参考|设定图|设定|图|视频|多视角|正面|侧面|全身|半身)/.test(rest)) return true; // 常见资产后缀
+      return /^[\s\-_·:：()（）\[\]【】]/.test(rest);
+    }
+    /** 自动补连匹配：提示词里的 @名称@ → 本节点尚未连入、命名明确的图片节点 id。
+     *  只认「同名或名称前缀」；单字名不参与；无 assetId 的空节点不占 [图N] 序号。 */
+    function autoLinkImageIds(nodeId, graph, prompt) {
+      const g = graph || {};
+      const nodes = g.nodes || {};
+      const edges = g.edges || [];
+      const want = parseMentions(prompt).map((x) => normMentionName(x && x.name)).filter((n) => n.length >= 2);
+      if (!want.length) return [];
+      const wired = new Set(edges.filter((e) => e && String(e.toNode) === String(nodeId) && e.toPort === 'ref').map((e) => e.fromNode));
+      const out = [];
+      for (const nd of Object.values(nodes)) {
+        if (!nd || nd.type !== 'image' || !nd.data || !nd.data.assetId) continue;
+        if (wired.has(nd.id) || String(nd.id) === String(nodeId)) continue;
+        const lb = normMentionName(nd.data.label || nd.data.placeholderName || '');
+        if (!lb) continue;
+        if (!want.some((nm) => mentionMatchesLabel(nd.data.label || nd.data.placeholderName, nm))) continue;
+        out.push(nd.id);
+      }
+      return out;
+    }
+    /** 输入 @ 后选中候选：从触发位置整体替换手打的 @查询词；按钮触发则只替换当前选区。 */
+    function insertMentionText(value, selStart, selEnd, name, typedAt) {
+      const src = String(value || '');
+      const ins = '@' + String(name || '') + '@';
+      const s0 = Math.max(0, Math.min(Number(selStart) || 0, src.length));
+      const e0 = Math.max(s0, Math.min(Number(selEnd) || s0, src.length));
+      const at = Number(typedAt);
+      const start = Number.isInteger(at) && at >= 0 && at <= s0 ? at : s0;
+      return { value: src.slice(0, start) + ins + src.slice(e0), caret: start + ins.length };
+    }
+
     function escapeHtml(s) {
       return String(s || '')
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
-    /** 把提示词转成高亮 HTML：@资产名@ 两个 @ 隐藏（占位但不可见），名称显示为蓝色加粗。 */
-    function highlightMentions(text) {
+    /** 把提示词转成高亮 HTML：只有「合法引用」（设定集 ∪ 本节点已连入）才隐藏两个 @ 并高亮；
+     *  非法引用（未连线 / 不存在的名字）原样输出 @名@，作为纯文字显示。
+     *  knownNames 省略时保持旧口径（全部高亮），供非输入框的只读预览使用。 */
+    function highlightMentions(text, knownNames) {
       const src = String(text || '');
+      const known = Array.isArray(knownNames)
+        ? new Set(knownNames.map(normMentionName).filter(Boolean))
+        : null;
       let out = '';
       let last = 0;
       const re = new RegExp(MENTION_RE.source, 'g');
       let m;
       while ((m = re.exec(src)) !== null) {
         out += escapeHtml(src.slice(last, m.index));
-        out += '<span style="visibility:hidden">@</span><span class="dshic-mention">' + escapeHtml(m[1]) + '</span><span style="visibility:hidden">@</span>';
+        const nm = String(m[1] || '');
+        if (!known || known.has(normMentionName(nm))) {
+          out += '<span style="visibility:hidden">@</span><span class="dshic-mention">' + escapeHtml(nm) + '</span><span style="visibility:hidden">@</span>';
+        } else {
+          out += escapeHtml('@' + nm + '@');
+        }
         last = m.index + m[0].length;
       }
       out += escapeHtml(src.slice(last));
@@ -5807,11 +5973,11 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
     }
     /** 在设定集里按名称找实体（角色/场景/道具），携带其链接的资产 id。 */
     function matchBibleEntity(name, bible) {
-      const want = String(name || '').trim().toLowerCase();
+      const want = normMentionName(name);
       if (!want) return null;
       for (const [kind, key] of [['character', 'characters'], ['scene', 'scenes'], ['prop', 'props']]) {
         for (const it of (bible && bible[key]) || []) {
-          if (String((it && it.name) || '').trim().toLowerCase() === want) {
+          if (normMentionName(it && it.name) === want) {
             return {
               kind, name: String(it.name).trim(), desc: String((it.desc || '')).trim(),
               // 声音设定：既支持写进 desc 的「声音：…」，也支持条目上的 voice 字段（视频台词音色）
@@ -5834,6 +6000,34 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       if (!nm.startsWith(pref)) return false;
       const rest = nm.slice(pref.length);
       return rest === '' || !/[\p{L}\p{N}]/u.test(rest[0]);
+    }
+    /** 送厂文本里的 @引用绑定：命中参考图/视频 → 名（[图N]）/（[视频N]）；命中设定集 → 只去 @；
+     *  其它（未连线/不存在）保留 @名@ 原文，不伪装成合法引用。序号与 bind 行、面板角标同源。 */
+    function bindMentionNumbers(prompt, refs, opts, bible) {
+      const picOffset = (opts && opts.picOffset) || 0;
+      const videoNames = (opts && Array.isArray(opts.atVideoNames)) ? opts.atVideoNames : [];
+      const b = bible || {};
+      const bibleSet = new Set([...(b.characters || []), ...(b.scenes || []), ...(b.props || [])]
+        .map((x) => normMentionName(x && x.name)).filter(Boolean));
+      return String(prompt || '').replace(new RegExp(MENTION_RE.source, 'g'), (all, inner) => {
+        const nm = String(inner || '').trim();
+        if (!nm) return all;
+        const nN = normMentionName(nm);
+        if (!nN) return all;
+        const hitImg = (refs || []).findIndex((r) => {
+          const rn = normMentionName(r && r.name);
+          const re = normMentionName(r && r.entity);
+          return (!!rn && (rn === nN || rn.startsWith(nN) || rn.includes(nN))) || (!!re && re === nN);
+        });
+        if (hitImg >= 0) return nm + '（[图' + (hitImg + 1 + picOffset) + ']）';
+        const hitVid = videoNames.findIndex((x) => {
+          const xn = normMentionName(x);
+          return !!xn && (xn === nN || xn.startsWith(nN) || xn.includes(nN));
+        });
+        if (hitVid >= 0) return nm + '（[视频' + (hitVid + 1) + ']）';
+        if (bibleSet.has(nN)) return nm;
+        return all;
+      });
     }
     /** 生成用提示词：@标记去掉 + [图N] 绑定 + 命中实体的设定描述。
      *  light=true（图片生成专用）：只保留风格行与 [图N] 名称绑定——参考图本身就是外观事实源，
@@ -5865,7 +6059,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       return [
         bibleStyleAnchor(bible) ? (zh ? '风格：' : 'Style: ') + bibleStyleAnchor(bible) : '',
         bind ? (zh ? '参考图 → ' : 'Refs -> ') + bind : '',
-        stripMentionMarks(prompt),
+        bindMentionNumbers(prompt, refs, opts, bible),
         entLines.length ? (zh ? '设定集：' : 'Series bible: ') + entLines.join('；') : '',
       ].filter(Boolean).join('\n');
     }
@@ -12926,6 +13120,23 @@ function queueThumb(assetId) {
       }
       return true;
     }
+    /** 按提示词里的 @名称@ 自动补 ref 连线（设置 autoLinkOnGenerate 或面板 AutoLink 按钮共用）。
+     *  只连命名明确的图片节点；已连的跳过；返回本次新增条数。 */
+    function autoLinkPromptRefs(nodeId, prompt, opts) {
+      const n = S.graph.nodes[nodeId];
+      if (!n) return 0;
+      const ids = autoLinkImageIds(nodeId, S.graph, prompt);
+      let added = 0;
+      for (const id of ids) {
+        const nd = S.graph.nodes[id];
+        if (nd && connect(nd, 'out', n, 'ref')) added++;
+      }
+      if (added) {
+        flushSave();
+        if (!(opts && opts.silent)) toast(T('videoAutoLinkAdded').replace('{n}', String(added)));
+      }
+      return added;
+    }
     /** 节点主输出语义（连线时用于自动选口）：文本类 → text；图片 → image；视频/成片 → video。 */
     function primaryOutputKind(n) {
       if (!n) return 'text';
@@ -13683,6 +13894,8 @@ function queueThumb(assetId) {
           update((s) => { const nd = s.graph.nodes[n.id]; if (nd) nd.data.progress = null; });
           if (!cases.length) throw new Error(T('noResult'));
         } else {
+          // 自动补连：按提示词里的 @名称@ 补 ref 连线（可在设置关闭）；连完再 collectRefs 读 refs。
+          if (loadSettings().autoLinkOnGenerate !== false) autoLinkPromptRefs(n.id, prompt);
           const { refs, entities, audioBlobs, videoBlobs, videoUrls } = await collectRefs(n, prompt, bible);
           const videoRefs = [
             ...videoBlobs.map((v) => ({ assetId: v.assetId, blob: v.blob, url: '', name: v.name || '视频参考' })),
@@ -13948,6 +14161,44 @@ function queueThumb(assetId) {
       });
       linkAssetToSubject(nodeId, assetId);
       void kind;
+    }
+    /** 切换节点当前显示的历史版本：角标与「更多 → 历史版本」共用这一份实现。
+     *  - 只允许切到 history 里真实存在的版本
+     *  - status/error/demo 归一为「已完成」
+     *  - 视频：作废上一版本的尾帧缓存（last/tailpick 不能跨版本串用）
+     *  - 外框按当前资产比例重算；入撤销栈 + 立即落盘
+     *  @returns {number} 目标版本下标；-2 生成中拒绝，-1 无操作 */
+    function switchHistoryVersion(nodeId, assetId) {
+      const want = String(assetId || '');
+      if (!want) return -1;
+      const cur0 = S.graph && S.graph.nodes ? S.graph.nodes[nodeId] : null;
+      if (cur0 && cur0.data && cur0.data.status === 'running' && S.running) return -2;
+      let idx = -1;
+      let changed = false;
+      update((s) => {
+        const nd = s.graph.nodes[nodeId];
+        if (!nd || !nd.data) return;
+        if (String(nd.data.assetId || '') === want) return;
+        const hist = Array.isArray(nd.data.history) ? nd.data.history : [];
+        idx = hist.findIndex((x) => x && x.assetId === want);
+        if (idx < 0) return;
+        nd.data.assetId = want;
+        nd.data.status = 'done';
+        nd.data.error = null;
+        nd.data.demo = false;
+        if (nd.type === 'video') {
+          nd.data.lastAssetId = null;
+          nd.data.lastPickAssetId = null;
+          nd.data.lastAssetVideo = want;
+          nd.data.tailPickMeta = null;
+        }
+        normalizeMediaNodeSize(nd);
+        changed = true;
+      });
+      if (!changed) return idx;
+      pushHistory();
+      flushSave();
+      return idx;
     }
     async function runWorkflow() {
       if (S.running) return;
@@ -15534,7 +15785,7 @@ function queueThumb(assetId) {
       const continuity = videoContinuityText(plan, shotList, zh);
       let p;
       // 图1=尾帧（降级模式）时实体参考图为图2..N+1：两条提示词组装路径都要同步偏移
-      const effOpts = { picOffset: (useFrame && anchorRole === 'reference_image') ? 1 : 0 };
+      const effOpts = { picOffset: (useFrame && anchorRole === 'reference_image') ? 1 : 0, atVideoNames: videoNames };
       if (handStructured) {
         p = handWritten; // 高级用法：手写结构化提示词，结构原样保留
         // 只追加 series_bible 文字块：不动用户写好的主体/镜头结构，也不追加任何参考图与风格锁。
@@ -15603,6 +15854,8 @@ function queueThumb(assetId) {
       const bible = loadBible(S.activeId);
       // 与 run 路径同口径：先做未闭合引用自愈（预览只读，不回写节点）
       const prompt = repairUnclosedMentions(resolvePrompt(n), bibleNames(bible));
+      // 自动补连与 run 路径同源：预览看到的 refs 必须就是提交时会用的 refs（设置可关）。
+      if (loadSettings().autoLinkOnGenerate !== false) autoLinkPromptRefs(n.id, prompt);
       // @引用解析先行：idbByProject 会顺带预热 assetMem（资产元数据缓存），ref 名称从它取
       // （先建 ref 再解析会把首帧预览锁在冷缓存上，名称退回节点标签）
       const bundle = await resolveMentionBundle(prompt, bible, S.activeId);
@@ -15889,6 +16142,9 @@ function queueThumb(assetId) {
       const boxRef = useRef(null);
       const caretRef = useRef(null);
       const atBtnRef = useRef(null);
+      // 记录候选浮层是否由「输入 @」触发：只有这种情况，选中候选时才吞掉手打的那个 @ 及其后的查询词
+      const atTypedRef = useRef(false);
+      const atTypedAtRef = useRef(-1);
       const fileRef = useRef(null);
       const taRef = useRef(null);
       const flippedRef = useRef(false);
@@ -16089,31 +16345,70 @@ function queueThumb(assetId) {
         if (isImage || isVideo) connectAuto(nn.id, n.id, { toPort: 'ref' });
         flushSave();
       };
-      const openAt = () => {
+      // 候选浮层定位：mode='caret' 跟随输入光标（上/下自动翻转）；否则贴 @ 按钮
+      const placeAt = (mode, caret) => {
+        const vw = window.innerWidth || 1200;
+        const vh = window.innerHeight || 800;
+        const w = 220, h = 260;
+        if (mode === 'caret') {
+          const pos = caret || caretXY(taRef.current);
+          if (pos) {
+            const left = Math.max(8, Math.min(pos.left, vw - w - 8));
+            let top = Number(pos.top || 0) + Number(pos.lineHeight || 18) + 6;
+            if (top + h > vh - 8) top = Math.max(8, Number(pos.top || 0) - h - 6);
+            setAtPos({ left, top });
+            return;
+          }
+        }
         const btn = atBtnRef.current;
         if (btn && btn.getBoundingClientRect) {
           const r = btn.getBoundingClientRect();
-          const vw = window.innerWidth || 1200;
-          const vh = window.innerHeight || 800;
-          setAtPos({ left: Math.max(8, Math.min(r.left, vw - 228)), top: (r.bottom + 6 + 240 > vh) ? Math.max(8, r.top - 246) : r.bottom + 6 });
+          setAtPos({ left: Math.max(8, Math.min(r.left, vw - w - 8)), top: (r.bottom + 6 + h > vh) ? Math.max(8, r.top - h - 6) : r.bottom + 6 });
         }
-        setAtOpen((x) => !x);
+      };
+      const closeAt = () => { setAtOpen(false); atTypedRef.current = false; atTypedAtRef.current = -1; };
+      const openAt = () => { atTypedRef.current = false; atTypedAtRef.current = -1; placeAt('btn'); setAtOpen((x) => !x); };
+      // 输入 @ 自动弹：只强制打开，不 toggle（否则会把刚弹出的候选关掉）
+      const ensureAtOpen = (caret) => {
+        const ta = taRef.current;
+        atTypedRef.current = true;
+        atTypedAtRef.current = ta ? Math.max(0, (Number(ta.selectionStart) || 1) - 1) : -1;
+        placeAt('caret', caret);
+        setAtOpen(true);
+      };
+      // 点 Composer 外任意处关闭（输入框自身由 onClick 关；候选按钮已 stopPropagation）
+      useEffect(() => {
+        if (!atOpen) return undefined;
+        const onDocDown = (e) => {
+          const t = e.target;
+          if (t && t.closest && t.closest('.dshic-composer')) return;
+          closeAt();
+        };
+        window.addEventListener('pointerdown', onDocDown, false);
+        return () => window.removeEventListener('pointerdown', onDocDown, false);
+      }, [atOpen]);
+      // 输入变化：@ 被删掉 / 光标退到 @ 之前 → 立即关候选
+      const onPromptChange = (v, at) => {
+        setPrompt(v);
+        if (!atOpen || atTypedAtRef.current < 0) return;
+        const idx = atTypedAtRef.current;
+        if (idx >= v.length || v[idx] !== '@' || (typeof at === 'number' && at <= idx)) closeAt();
       };
       const bible = loadBible(S.activeId);
-      const entityNames = [...(bible.characters || []), ...(bible.scenes || []), ...(bible.props || [])].map((x) => String((x && x.name) || '').trim()).filter(Boolean);
+      const atCandidates = wiredMentionCandidates(n.id, S.graph, bible);
+      const entityNames = atCandidates.names;
+      const atKinds = atCandidates.kinds;
       const insertMention = (name) => {
-        const ins = '@' + name + '@';
         const ta = taRef.current;
-        let next = promptVal + ins;
-        let caretAt = next.length;
-        if (ta && typeof ta.selectionStart === 'number') {
-          const s0 = ta.selectionStart, e0 = ta.selectionEnd;
-          next = promptVal.slice(0, s0) + ins + promptVal.slice(e0);
-          caretAt = s0 + ins.length;
-        }
-        setPrompt(next);
+        const s0 = ta && typeof ta.selectionStart === 'number' ? ta.selectionStart : promptVal.length;
+        const e0 = ta && typeof ta.selectionEnd === 'number' ? ta.selectionEnd : s0;
+        const typedAt = atTypedRef.current ? atTypedAtRef.current : -1;
+        const next = insertMentionText(promptVal, s0, e0, name, typedAt);
+        atTypedRef.current = false;
+        atTypedAtRef.current = -1;
+        setPrompt(next.value);
         setTimeout(() => {
-          try { if (ta) { ta.focus(); ta.selectionStart = ta.selectionEnd = caretAt; } } catch { /* 忽略 */ }
+          try { if (ta) { ta.focus(); ta.selectionStart = ta.selectionEnd = next.caret; } } catch { /* 忽略 */ }
         }, 0);
       };
       const ratioBase = (customCaps && Array.isArray(customCaps.ratios) && customCaps.ratios.length) ? customCaps.ratios : (isImage ? IMAGE_RATIOS : VIDEO_RATIOS);
@@ -16196,15 +16491,8 @@ function queueThumb(assetId) {
       const autoLinkRefs = () => {
         const names = parseMentions(String(promptVal || '')).map((x) => String(x.name || '').trim()).filter(Boolean);
         if (!names.length) { toast(T('videoAutoLinkNone')); return; }
-        const imgs = Object.values(S.graph.nodes).filter((nd) => nd && nd.type === 'image' && names.some((nm) => String((nd.data && nd.data.label) || '').includes(nm)));
-        if (!imgs.length) { toast(T('videoAutoLinkMiss')); return; }
-        const wired = new Set(S.graph.edges.filter((e) => e.toNode === n.id && e.toPort === 'ref').map((e) => e.fromNode));
-        let added = 0;
-        for (const nd of imgs) {
-          if (wired.has(nd.id)) continue;
-          if (connect(nd, 'out', n, 'ref')) added++;
-        }
-        toast(T('videoAutoLinkAdded').replace('{n}', String(added)));
+        const added = autoLinkPromptRefs(n.id, promptVal, { silent: true });
+        toast(added ? T('videoAutoLinkAdded').replace('{n}', String(added)) : T('videoAutoLinkMiss'));
       };
       /** 首帧预设：有 frame 连线时切 hard 首帧；没有则明确提示。 */
       const useFirstFrame = () => {
@@ -16235,7 +16523,7 @@ function queueThumb(assetId) {
       })();
       return h('div', {
         ref: boxRef, className: 'dshic-composer',
-        onPointerDown: (e) => { e.stopPropagation(); if (atOpen) setAtOpen(false); },
+        onPointerDown: (e) => { e.stopPropagation(); if (atOpen) closeAt(); },
         onWheel: (e) => e.stopPropagation(),
         onDoubleClick: (e) => e.stopPropagation(),
       },
@@ -16351,13 +16639,18 @@ function queueThumb(assetId) {
               value: promptVal, minHeight: 70, readOnly: isStoryboard && wiredScript,
               inputRef: taRef,
               placeholder: (isStoryboard && wiredScript) ? T('connected') : promptPlaceholder(),
-              onChange: setPrompt,
+              onChange: onPromptChange,
+              knownNames: entityNames,
+              onAtKey: ensureAtOpen,
+              onAtDismiss: closeAt,
             })),
           isStoryboard
             ? h(PromptArea, {
                 value: n.data.requirement || '', minHeight: 34,
                 placeholder: T('storyboardReqLabel'),
                 onChange: (v) => setData('requirement', v),
+                knownNames: entityNames,
+                onAtDismiss: closeAt,
               })
             : null,
           // 「更多」折叠开关：默认收起，高级项一个都不占版面（功能全保留在 ComposerAdvanced 里）
@@ -16492,8 +16785,9 @@ function queueThumb(assetId) {
                 ? entityNames.map((name) => h('button', {
                     key: name, type: 'button', className: 'dshic-pick-item',
                     onPointerDown: (e) => e.stopPropagation(),
-                    onClick: () => { insertMention(name); setAtOpen(false); },
-                  }, h('span', { className: 'dshic-pick-name' }, '@' + name + '@')))
+                    onClick: () => { insertMention(name); closeAt(); },
+                  }, h('span', { className: 'dshic-pick-name' },
+                    (atKinds[name] ? '[' + (atKinds[name] === '影' ? T('atKindVideo') : T('atKindImage')) + '] ' : '') + '@' + name + '@')))
                 : h('div', { className: 'dshic-pick-empty' }, T('noBibleEntities')))
           : null,
         maskOpen && n.data.assetId ? h(MaskEditor, { nodeId: n.id, onClose: () => setMaskOpen(false) }) : null,
@@ -16656,25 +16950,24 @@ function queueThumb(assetId) {
           ? h('div', { className: 'dshic-hist' },
               (n.data.history || []).map((hh) => h(HistThumb, {
                 key: hh.assetId, assetId: hh.assetId, active: hh.assetId === n.data.assetId,
-                onClick: () => setData('assetId', hh.assetId),
+                onClick: () => { if (switchHistoryVersion(n.id, hh.assetId) === -2) toast(T('historySwitchBusy')); },
               })))
           : null);
     }
 
     /** 视频播放控件显隐状态机（纯函数，供 UI 与测试共用）：
-     *  播放中 → 'controls'（底部控件条：播放/暂停 + 进度条 + 时间 + 音量）；
-     *  暂停/未播放 → 'play'（画面中央只有一个圆形播放键）；
-     *  播放结束 → 'replay'（同样只有圆形按钮，图标换成重播）。
-     *  即：控件条**只在播放中**存在，暂停或播完立即撤掉。 */
-    function videoUiMode(playing, ended) {
-      if (playing) return 'controls';
+     *  播放中 / 播过且保留当前帧 → 'controls'（底部控件条：播放/暂停 + 进度条 + 时间 + 音量）；
+     *  未播过 → 'play'（画面中央只有一个圆形播放键）；
+     *  播完且已卸载 → 'replay'（圆形按钮，图标换成重播）。 */
+    function videoUiMode(playing, ended, hasVideo) {
+      if (playing || hasVideo) return 'controls';
       return ended ? 'replay' : 'play';
     }
 
     /** 视频控件条（仅 mode === 'controls' 时渲染）：进度可拖动 seek、音量可调/可静音。
      *  不使用原生 controls；控件条自身吞掉 pointerdown/click，点它不会打开生成面板，
      *  画面其余区域的单击开面板 / 双击播放暂停保持既有规则。 */
-    function VideoControls({ mode, current, duration, volume, muted, onToggle, onSeek, onVolume, onMute, onFull }) {
+    function VideoControls({ mode, playing, current, duration, volume, muted, onToggle, onSeek, onVolume, onMute, onFull, onGrab }) {
       if (mode !== 'controls') return null;
       const total = Number(duration) || 0;
       const cur = Math.max(0, Math.min(Number(current) || 0, total || Number(current) || 0));
@@ -16690,9 +16983,9 @@ function queueThumb(assetId) {
         onPointerDown: stop, onClick: stop, onDoubleClick: stop,
       },
         h('button', {
-          type: 'button', className: 'dshic-ctl-btn', title: T('pauseVideo'),
+          type: 'button', className: 'dshic-ctl-btn', title: playing ? T('pauseVideo') : T('playVideo'),
           onPointerDown: stop, onClick: (e) => { stop(e); if (onToggle) onToggle(); },
-        }, Ic('pause', 13)),
+        }, Ic(playing ? 'pause' : 'play', 13)),
         h('div', { className: 'dshic-ctl-track' },
           h('input', {
             type: 'range', className: 'dshic-ctl-range', min: 0, max: total > 0 ? total : 0, step: 0.1,
@@ -16714,6 +17007,12 @@ function queueThumb(assetId) {
             onPointerDown: stop, onClick: stop,
             onChange: (e) => { if (onVolume) onVolume(Number(e.target.value)); },
           })),
+        onGrab
+          ? h('button', {
+              type: 'button', className: 'dshic-ctl-btn', title: T('frameGrab'), 'data-role': 'ctl-grab',
+              onPointerDown: stop, onClick: (e) => { stop(e); onGrab(); },
+            }, Ic('camera', 13))
+          : null,
         h('button', {
           type: 'button', className: 'dshic-ctl-btn', title: T('fullscreen'), 'data-role': 'ctl-full',
           onPointerDown: stop, onClick: (e) => { stop(e); if (onFull) onFull(); },
@@ -16905,6 +17204,117 @@ function queueThumb(assetId) {
     /** 统一媒体节点（图片/视频合并后唯一的结果节点）：节点内只显示结果。
      *  有 assetId → 预览 + 左上状态徽标 + 右上参考图角标；无结果 → 虚线空态「点击描述画面生成…」；
      *  空节点不放任何生成按钮（生成动作在 GenComposer 的发送按钮）。点击节点任意位置打开面板。 */
+    /** 视频截帧对话框：时间轴任选一点，把该帧按视频原生分辨率落盘为 image 资产并新建图片节点。
+     *  与「拉片抽帧」的区别：拉片只把帧送给文本模型反推分镜、不落盘；本对话框落盘为可引用的图片资产。 */
+    function FrameGrabDialog({ nodeId, onClose }) {
+      const n = S.graph.nodes[nodeId];
+      const [url, setUrl] = useState(null);
+      const [dur, setDur] = useState(0);
+      const [t, setT] = useState(0);
+      const [natW, setNatW] = useState(0);
+      const [natH, setNatH] = useState(0);
+      const [busy, setBusy] = useState(false);
+      const [err, setErr] = useState(null);
+      const vRef = useRef(null);
+      useEffect(() => {
+        let alive = true;
+        if (!n || !n.data || !n.data.assetId) { setErr(T('frameGrabNoAsset')); return undefined; }
+        assetUrl(n.data.assetId).then((u) => { if (alive) setUrl(u); }).catch(() => { if (alive) setErr(T('frameGrabReadFail')); });
+        return () => { alive = false; };
+      }, [nodeId]);
+      const onMeta = (e) => {
+        const v = e && e.currentTarget;
+        if (!v) return;
+        setDur(Number(v.duration) || 0);
+        setNatW(Number(v.videoWidth) || 0);
+        setNatH(Number(v.videoHeight) || 0);
+      };
+      const seekTo = async (v, tt) => {
+        const target = Math.max(0, Math.min(Number(tt) || 0, Math.max(0, (Number(v.duration) || 0) - 0.05)));
+        await new Promise((res) => {
+          let done = false;
+          const fin = () => { if (!done) { done = true; res(); } };
+          v.addEventListener('seeked', fin, { once: true });
+          try { v.currentTime = target; } catch { fin(); }
+          setTimeout(fin, 4000);
+        });
+      };
+      const grab = async () => {
+        const v = vRef.current;
+        if (!v || busy) return;
+        if (!(v.videoWidth > 0) || !(v.videoHeight > 0)) { setErr(T('frameGrabNotReady')); return; }
+        setBusy(true); setErr(null);
+        try {
+          await seekTo(v, t);
+          const cv = document.createElement('canvas');
+          cv.width = v.videoWidth;
+          cv.height = v.videoHeight;
+          const ctx = cv.getContext('2d');
+          ctx.drawImage(v, 0, 0, cv.width, cv.height);
+          const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+          if (!blob) throw new Error(T('frameGrabEncodeFail'));
+          const sec = Number(t).toFixed(2);
+          const base = String((n.data && n.data.label) || T('kindVideo'));
+          const name = T('frameGrabAssetName').replace('{name}', base).replace('{t}', sec);
+          const rec = await saveAssetRecord(S.activeId, 'image', blob, {
+            name,
+            prompt: 'frame grab at ' + sec + 's of ' + base,
+            source: 'api', category: 'general', nodeLabel: base,
+          });
+          const nd = addNodeAt('image', { x: (Number(n.x) || 0) + 40, y: (Number(n.y) || 0) + (Number(n.h) || NODE_H) + 80 });
+          update((s) => {
+            const g = s.graph.nodes[nd.id];
+            if (!g) return;
+            g.data = Object.assign({}, g.data, {
+              assetId: rec.id, status: 'done', label: name,
+              assetW: cv.width, assetH: cv.height,
+            });
+            normalizeMediaNodeSize(g);
+            s.assetsTick++;
+          });
+          flushSave();
+          toast(T('frameGrabDone').replace('{w}', String(cv.width)).replace('{h}', String(cv.height)).replace('{t}', sec));
+          onClose();
+        } catch (e) {
+          setErr(String((e && e.message) || e));
+        } finally {
+          setBusy(false);
+        }
+      };
+      return h('div', { className: 'dshic-modal-overlay', onPointerDown: (e) => { if (e.target === e.currentTarget && !busy) onClose(); } },
+        h('div', { className: 'dshic-modal', style: { width: 520 } },
+          h('div', { className: 'dshic-modal-title' }, T('frameGrabTitle') + ' — ' + ((n && n.data && n.data.label) || '')),
+          h('div', { className: 'dshic-modal-warn' }, T('frameGrabHint')),
+          url
+            ? h('video', {
+                ref: vRef, src: url, muted: true, preload: 'auto', onLoadedMetadata: onMeta,
+                style: { width: '100%', maxHeight: 300, background: '#000', borderRadius: 6 },
+              })
+            : h('div', { className: 'dshic-hint' }, T('frameGrabLoading')),
+          h('label', { className: 'dshic-field', style: { display: 'block', marginTop: 8 } },
+            h('span', { className: 'dshic-field-label' }, T('frameGrabTime').replace('{t}', Number(t).toFixed(2)).replace('{d}', Number(dur).toFixed(2))),
+            h('input', {
+              type: 'range', min: 0, max: Math.max(0.01, dur), step: 0.05, value: t,
+              style: { width: '100%' },
+              onPointerDown: (e) => e.stopPropagation(),
+              onChange: (e) => {
+                const tt = Number(e.target.value) || 0;
+                setT(tt);
+                const v = vRef.current;
+                if (v && dur > 0) { try { v.currentTime = Math.max(0, Math.min(tt, dur - 0.05)); } catch { /* 忽略 */ } }
+              },
+            })),
+          h('div', { className: 'dshic-hint' }, natW && natH ? T('frameGrabNative').replace('{w}', String(natW)).replace('{h}', String(natH)) : T('frameGrabWait')),
+          err ? h('div', { className: 'dshic-err' }, err) : null,
+          h('div', { className: 'dshic-modal-actions' },
+            h('button', { type: 'button', className: 'dshic-btn dshic-btn-outline', disabled: busy, onClick: onClose, onPointerDown: (e) => e.stopPropagation() }, T('batchClose')),
+            h('button', {
+              type: 'button', className: 'dshic-gen', style: { width: 'auto', padding: '0 14px' },
+              disabled: busy || !url || !natW, onClick: grab, onPointerDown: (e) => e.stopPropagation(),
+            }, busy ? h('span', { className: 'dshic-spin' }) : Ic('camera', 12), busy ? T('frameGrabWorking') : T('frameGrabAction'))),
+        ));
+    }
+
     function MediaNodeBodyInner({ n, kind, refSig }) {
       void refSig;
       // 视频产物自动提取尾帧（含外部注入/导入的视频）：last 口与跨镜衔接不依赖"必须由本节点生成"。
@@ -16985,10 +17395,23 @@ function queueThumb(assetId) {
       const [muted, setMuted] = useState(false);
       const [pullOpen, setPullOpen] = useState(false); // 参考视频拉片对话框（放在既有 hook 之后，保持测试注入序号稳定）
       const [toolsOpen, setToolsOpen] = useState(false); // 图像工具对话框
+      // 以下新状态放在最后：保持既有 hook 注入序号稳定（test-canvas-perf 依赖）
+      const [holdVideo, setHoldVideo] = useState(false); // 播过一次后暂停/播完保留当前帧
+      const [grabOpen, setGrabOpen] = useState(false); // 视频截帧对话框
+      const [histOpen, setHistOpen] = useState(false); // 节点历史版本面板
+      const openHist = () => setHistOpen((x) => !x);
+      /** 切到某条历史版本：共享实现负责状态归一、尾帧作废、重算与撤销。 */
+      const pickHistory = (assetId) => {
+        const idx = switchHistoryVersion(n.id, assetId);
+        setHistOpen(false);
+        if (idx === -2) { toast(T('historySwitchBusy')); return; }
+        if (idx >= 0) toast(T('historySwitched').replace('{n}', String(idx + 1)));
+      };
       // 换了资产（重新生成/历史切换）→ 回到未就绪：旧图不残留、新图加载期间有骨架兜底
       useEffect(() => {
         setMediaState('idle');
         setPlaying(false); setEnded(false);
+        setHoldVideo(false);
         setCurrent(0); setDuration(0);
         resumeTimeRef.current = 0;
       }, [n.data.assetId]);
@@ -17021,7 +17444,7 @@ function queueThumb(assetId) {
       };
       const imgShown = done && !!thumbUrlV && kind === 'image' && mediaState !== 'error';
       const imgMissing = done && kind === 'image' && !thumbUrlV && thumbIsFailed(n.data.assetId);
-      const videoPlaying = done && kind === 'video' && playing;
+      const videoMounted = done && kind === 'video' && (playing || holdVideo);
       // 视频：有 poster 即视为就绪（mediaState ready 由 poster 的 onLoad 设置，不再依赖 <video> 元数据）
       const posterLoading = done && kind === 'video' && !posterUrl && (posterState === 'idle' || posterState === 'loading');
       const posterFailed = done && kind === 'video' && !posterUrl && posterState === 'error';
@@ -17053,11 +17476,11 @@ function queueThumb(assetId) {
       }, [playing, n.data.assetId, playUrl]);
       // 播放时才去取原视频 URL（懒加载：看哪个取哪个；暂停/结束立即释放）
       useEffect(() => {
-        if (!videoPlaying) { setPlayUrl(null); return undefined; }
+        if (!videoMounted) { setPlayUrl(null); return undefined; } // 换资产/未播过才释放；暂停保留当前帧
         let ok = true;
         assetUrl(n.data.assetId).then((u) => { if (ok) setPlayUrl(u); }).catch(() => { if (ok) setPlayUrl(null); });
         return () => { ok = false; };
-      }, [videoPlaying, n.data.assetId]);
+      }, [videoMounted, n.data.assetId]);
       /** 进度条拖动 seek（控件条只在播放中出现，拖动期间不打断播放）。 */
       const seekVideo = (t) => {
         const v = videoRef.current;
@@ -17083,7 +17506,7 @@ function queueThumb(assetId) {
         if (v) { try { v.muted = next; } catch { /* 忽略 */ } }
       };
       // 显隐状态机：'controls' = 播放中（底部控件条）；'play'/'replay' = 只有圆形播放键
-      const vidMode = videoUiMode(playing, ended);
+      const vidMode = videoUiMode(playing, ended, videoMounted);
       const mediaInfo = (() => {
         if (!done) return '';
         const ratio = mediaRatioOf(n);
@@ -17098,6 +17521,15 @@ function queueThumb(assetId) {
           // 骨架层：图片未就绪 / 视频**首次取 poster** 期间才出现；有 poster 后任何重渲染都直接出画面
           done && (kind === 'video' ? posterLoading : mediaState !== 'ready')
             ? h('div', { key: 'sk', className: cls('dshic-media-skeleton', mediaState === 'error' && 'is-error') })
+            : null,
+          // 视频节点右上角版本角标：点开历史面板，点缩略图回退（只对视频；图片仍走生成面板历史条）
+          done && kind === 'video' && (n.data.history || []).length > 1
+            ? h('button', {
+                key: 'histbtn', type: 'button', className: 'dshic-hist-btn',
+                title: T('historyBadgeTitle').replace('{n}', String((n.data.history || []).length)),
+                onPointerDown: (e) => e.stopPropagation(),
+                onClick: (e) => { e.stopPropagation(); openHist(); },
+              }, Ic('film', 10), String((n.data.history || []).length))
             : null,
           // 视频 poster（首选路径）：一张廉价 img，浏览器磁盘缓存 + 零视频解码
           done && kind === 'video' && posterUrl
@@ -17145,8 +17577,8 @@ function queueThumb(assetId) {
             },
               })
             : null,
-          // 播放时才挂真实 <video>（poster 作为 poster 属性兜底，挂载瞬间也不闪）
-          videoPlaying
+          // 播放/播过后的暂停：挂真实 <video>（poster 作为 poster 属性兜底，挂载瞬间也不闪）
+          videoMounted
             ? h('video', {
                 key: 'vid', ref: videoRef, className: 'dshic-media-fill', src: playUrl || undefined,
                 poster: posterUrl || undefined, preload: 'auto', autoPlay: true,
@@ -17155,8 +17587,8 @@ function queueThumb(assetId) {
                 onPointerDown: (e) => { e.stopPropagation(); },
                 onClick: (e) => { e.stopPropagation(); if (e && e.detail > 1) return; openPanel(); },
                 onDoubleClick: (e) => { e.stopPropagation(); togglePlay(); },
-                // 状态机输入：play→控件条出现；pause→控件条消失；ended→控件条消失 + 圆形键变重播
-                onPlay: () => { setPlaying(true); setEnded(false); },
+                // 状态机输入：play→控件条出现；pause→保留当前帧与控件条；ended→保留末帧
+                onPlay: () => { setPlaying(true); setEnded(false); setHoldVideo(true); },
                 onPause: () => setPlaying(false),
                 onEnded: () => { resumeTimeRef.current = 0; setPlaying(false); setEnded(true); },
                 onTimeUpdate: (e) => { const el = e && e.currentTarget; setCurrent(Number(el && el.currentTime) || 0); },
@@ -17186,8 +17618,9 @@ function queueThumb(assetId) {
           // 播放中：底部控件条（播放/暂停 + 可拖动进度条 + 当前/总时长 + 音量含静音）
           done && kind === 'video' && vidMode === 'controls'
             ? h(VideoControls, {
-                mode: vidMode, current, duration, volume, muted,
+                mode: vidMode, playing, current, duration, volume, muted,
                 onToggle: togglePlay, onSeek: seekVideo, onVolume: setVideoVolume, onMute: toggleMute,
+                onGrab: () => setGrabOpen(true),
                 onFull: async () => {
                   const u = await assetUrl(n.data.assetId).catch(() => null);
                   if (u) openLightbox('video', u, n.data.label);
@@ -17251,6 +17684,13 @@ function queueThumb(assetId) {
                     onClick: () => setPullOpen(true),
                   }, Ic('board', 11), T('pullShots'))
                 : null,
+              kind === 'video'
+                ? h('button', {
+                    type: 'button', className: 'dshic-mini is-ghost', title: T('frameGrab'),
+                    onPointerDown: (e) => e.stopPropagation(),
+                    onClick: () => setGrabOpen(true),
+                  }, Ic('camera', 11), T('frameGrab'))
+                : null,
               kind === 'image'
                 ? h('button', {
                     type: 'button', className: 'dshic-mini is-ghost', title: T('imgTools'),
@@ -17274,6 +17714,35 @@ function queueThumb(assetId) {
           : null,
         pullOpen && kind === 'video'
           ? h(PullShotsDialog, { key: 'pull', nodeId: n.id, onClose: () => setPullOpen(false) })
+          : null,
+        grabOpen && kind === 'video'
+          ? h(FrameGrabDialog, { key: 'grab', nodeId: n.id, onClose: () => setGrabOpen(false) })
+          : null,
+        histOpen && kind === 'video' && (n.data.history || []).length > 1
+          ? h('div', {
+              key: 'histpop', className: 'dshic-modal-overlay',
+              style: { zIndex: 9200 },
+              onPointerDown: (e) => { if (e.target === e.currentTarget) setHistOpen(false); },
+            },
+              h('div', {
+                className: 'dshic-modal', style: { width: 300, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 },
+                onPointerDown: (e) => e.stopPropagation(),
+              },
+                h('div', { className: 'dshic-modal-title' }, T('historyPanelTitle')),
+                h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 } },
+                  (n.data.history || []).map((hh, i) => h('div', {
+                    key: hh.assetId, style: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 },
+                  },
+                    h(HistThumb, {
+                      assetId: hh.assetId, active: hh.assetId === n.data.assetId,
+                      title: '#' + (i + 1) + ' · ' + new Date(hh.ts || 0).toLocaleString() + (hh.assetId === n.data.assetId ? ' ' + T('historyCurrent') : ''),
+                      onClick: () => pickHistory(hh.assetId),
+                    }),
+                    h('span', { className: 'dshic-hint', style: { fontSize: 9 } }, '#' + (i + 1))))),
+                h('div', { className: 'dshic-hint' },
+                  T('historyPanelHint').replace('{k}', String((n.data.history || []).findIndex((x) => x.assetId === n.data.assetId) + 1)).replace('{n}', String((n.data.history || []).length))),
+                h('div', { className: 'dshic-modal-actions' },
+                  h('button', { type: 'button', className: 'dshic-btn dshic-btn-outline', onPointerDown: (e) => e.stopPropagation(), onClick: () => setHistOpen(false) }, T('batchClose')))))
           : null,
         toolsOpen && kind === 'image'
           ? h(ImageToolsDialog, { key: 'imgtools', nodeId: n.id, onClose: () => setToolsOpen(false) })
@@ -17527,12 +17996,88 @@ function queueThumb(assetId) {
       };
     }
 
+    /** 光标在 textarea 中的视口坐标（插入点左上角 + 行高）。mirror 兜底方案。 */
+    function caretXY(ta) {
+      if (!ta || typeof ta.selectionStart !== 'number') return null;
+      const text = String(ta.value || '');
+      const idx = Math.max(0, Math.min(ta.selectionStart, text.length));
+      const cs = window.getComputedStyle ? window.getComputedStyle(ta) : null;
+      const div = document.createElement('div');
+      const span = document.createElement('span');
+      const st = div.style;
+      const bL = cs ? (parseFloat(cs.borderLeftWidth) || 0) : 0;
+      const bT = cs ? (parseFloat(cs.borderTopWidth) || 0) : 0;
+      const bR = cs ? (parseFloat(cs.borderRightWidth) || 0) : 0;
+      if (cs) {
+        st.font = cs.font || (cs.fontSize + ' ' + cs.fontFamily);
+        st.lineHeight = cs.lineHeight;
+        st.letterSpacing = cs.letterSpacing;
+        st.paddingTop = cs.paddingTop;
+        st.paddingRight = cs.paddingRight;
+        st.paddingBottom = cs.paddingBottom;
+        st.paddingLeft = cs.paddingLeft;
+        st.boxSizing = 'border-box';
+      }
+      st.position = 'absolute';
+      st.visibility = 'hidden';
+      st.left = '-9999px';
+      st.top = '0';
+      st.whiteSpace = 'pre-wrap';
+      st.wordWrap = 'break-word';
+      st.width = Math.max(0, ta.offsetWidth - bL - bR) + 'px';
+      div.textContent = text.slice(0, idx);
+      span.textContent = text.slice(idx) || '.';
+      div.appendChild(span);
+      document.body.appendChild(div);
+      const dRect = div.getBoundingClientRect();
+      const sRect = span.getBoundingClientRect();
+      const tRect = ta.getBoundingClientRect();
+      document.body.removeChild(div);
+      return {
+        left: tRect.left + bL + (sRect.left - dRect.left) - (ta.scrollLeft || 0),
+        top: tRect.top + bT + (sRect.top - dRect.top) - (ta.scrollTop || 0),
+        lineHeight: cs ? (parseFloat(cs.lineHeight) || 18) : 18,
+      };
+    }
+    /** 用背层（.dshic-prompt-back，与 textarea 逐字对齐）的文本节点 + Range 测插入点坐标。 */
+    function caretAtTextPos(el, idx) {
+      if (!el || !document.createRange || !document.createTreeWalker) return null;
+      try {
+        const want = Math.max(0, Number(idx) || 0);
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+        let acc = 0;
+        let node = null;
+        let offset = 0;
+        let n = walker.nextNode();
+        while (n) {
+          const len = String(n.nodeValue || '').length;
+          if (acc + len >= want) { node = n; offset = Math.max(0, Math.min(want - acc, len)); break; }
+          acc += len;
+          n = walker.nextNode();
+        }
+        if (!node) {
+          const last = el.lastChild;
+          if (!last || last.nodeType !== 3) return null;
+          node = last;
+          offset = String(last.nodeValue || '').length;
+        }
+        const range = document.createRange();
+        range.setStart(node, offset);
+        range.collapse(true);
+        const r = range.getBoundingClientRect();
+        if (!r || (!r.left && !r.top && !r.height)) return null;
+        const cs = window.getComputedStyle ? window.getComputedStyle(el) : null;
+        const lineH = (cs && parseFloat(cs.lineHeight)) || r.height || 18;
+        return { left: r.left, top: r.top, lineHeight: lineH };
+      } catch { return null; }
+    }
+
     /**
      * 提示词输入框：@名称 蓝色加粗高亮。
      * 与主流工具同一做法——透明文字的 textarea 叠在同步滚动的背景层上，
      * 背景层渲染同一段文本并给 @名称 上色，光标/选区/中文输入法都不受影响。
      */
-    function PromptArea({ value, onChange, placeholder, minHeight, style, readOnly, phH, onPh, grow, inputRef }) {
+    function PromptArea({ value, onChange, placeholder, minHeight, style, readOnly, phH, onPh, grow, inputRef, knownNames, onAtKey, onAtDismiss }) {
       const taRef = useRef(null);
       const backRef = useRef(null);
       // 记忆高度的基准：React 上一次写进 textarea 的 height（null=未设置）。
@@ -17583,7 +18128,7 @@ function queueThumb(assetId) {
       useEffect(() => { sync(); }, [value]);
       // 结尾换行补偿：<textarea> 的结尾 \n 会多出一条空行，而 pre-wrap 的 <div> 不生成该行盒
       // → 两层 scrollHeight 差一行，滚到底时背层露出半截错位文字。补零宽字符让行盒存在。
-      const html = highlightMentions(value || '').replace(/\n$/, '\n\u200b');
+      const html = highlightMentions(value || '', knownNames).replace(/\n$/, '\n\u200b');
       const ph = placeholder ? '<span class="dshic-prompt-ph">' + escapeHtml(placeholder) + '</span>' : '';
       return h('div', { className: 'dshic-prompt' },
         h('div', {
@@ -17596,11 +18141,21 @@ function queueThumb(assetId) {
           placeholder: html ? undefined : placeholder,
           readOnly: readOnly === true,
           style: { minHeight: minHeight || 72, height: phH || undefined, ...(style || {}) },
-          onChange: (e) => onChange(e.target.value),
+          onChange: (e) => {
+            const v = e.target.value;
+            const at = Number(e.target.selectionStart) || 0;
+            // 只在「刚多输入一个字符且该字符是 @」时弹候选：粘贴/删除/移动光标不触发。
+            // 坐标由背层 Range 直接测（背层是上一帧内容，at-1 就是新 @ 的插入点）。
+            if (onAtKey && v.length === String(value || '').length + 1 && v[at - 1] === '@') {
+              onAtKey(caretAtTextPos(backRef.current, Math.max(0, at - 1)));
+            }
+            onChange(v, at);
+          },
           onScroll: sync,
           onPointerDown: (e) => e.stopPropagation(),
+          onKeyDown: (e) => { if (e.key === 'Enter' && !e.isComposing && onAtDismiss) onAtDismiss(); },
           onKeyUp: sync,
-          onClick: sync,
+          onClick: () => { sync(); if (onAtDismiss) onAtDismiss(); },
         }),
       );
     }
@@ -26456,6 +27011,21 @@ const DIRECTOR_KEY_HELP = [
         h(DataRootCard, { key: 'dataroot' }),
         h(CraftCard, { key: 'craft' }),
         h(AutoModeCard, { key: 'automode' }),
+        h('div', { key: 'behavior', className: 'dshic-card' },
+          h('div', { className: 'dshic-row' },
+            Ic('spark', 12),
+            h('strong', { style: { fontSize: 12, flex: 1, minWidth: 0 } }, T('autoLinkOnGenerate')),
+            InfoTip(T('autoLinkOnGenerateHint')),
+          ),
+          h('label', { className: 'dshic-row', style: { gap: 6, fontSize: 11, cursor: 'pointer', marginTop: 4 }, onPointerDown: (e) => e.stopPropagation() },
+            h('input', {
+              type: 'checkbox', checked: s.autoLinkOnGenerate !== false,
+              onChange: (e) => apply((d) => { d.autoLinkOnGenerate = !!e.target.checked; }),
+              onPointerDown: (e) => e.stopPropagation(),
+            }),
+            h('span', { className: 'dshic-hint' }, s.autoLinkOnGenerate !== false ? T('autoOn') : T('autoOff')),
+          ),
+        ),
         h(ImageGenBridgeCard, { key: 'imagegenbridge' }),
         // 「技能增强」已升级为右侧独立「技能」页（SkillsTab）：四层图标瓦片 + 预览/写设定集
         // 文本模型卡：只选模型，参数全用 Harness 默认；紧挨图片/视频/TTS 模型卡片

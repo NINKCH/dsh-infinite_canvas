@@ -1164,7 +1164,7 @@ const barsOn = () => HDR() + FOOT();
 
 // ============================================================
 // 9) 生成面板做减法（用户截图）：参考图只留顶部缩略图条 + 拖拽排序，高级项默认折叠；
-//    视频节点：未播放只有圆形播放键，播放中才出现控件条（进度/音量），暂停/结束撤销。
+//    视频节点：未播放只有圆形播放键；播放中/暂停/播完后控件条常驻（暂停可拖进度）。
 // ============================================================
 {
   const nImg = nodeOf('n_img');
@@ -1285,17 +1285,19 @@ const barsOn = () => HDR() + FOOT();
     '点击缩略图 × 必须只解除那一条参考图连线');
 
   // —— ⑤ 视频播放控件显隐状态机 ——
-  eq(LAYOUT.videoUiMode(false, false), 'play', '未播放 → 只有圆形播放键（play）');
-  eq(LAYOUT.videoUiMode(true, false), 'controls', '播放中 → 出现控件条（controls）');
-  eq(LAYOUT.videoUiMode(false, true), 'replay', '播放结束 → 回到圆形按钮（replay）');
-  eq(LAYOUT.videoUiMode(true, true), 'controls', '播放中优先于结束态（controls）');
+  eq(LAYOUT.videoUiMode(false, false, false), 'play', '未播放 → 只有圆形播放键（play）');
+  eq(LAYOUT.videoUiMode(true, false, false), 'controls', '播放中 → 出现控件条（controls）');
+  eq(LAYOUT.videoUiMode(false, true, false), 'replay', '播放结束且已卸载 → 回到圆形按钮（replay）');
+  eq(LAYOUT.videoUiMode(true, true, false), 'controls', '播放中优先于结束态（controls）');
+  eq(LAYOUT.videoUiMode(false, false, true), 'controls', '暂停且保留当前帧 → 控件条常驻（可拖进度）');
+  eq(LAYOUT.videoUiMode(false, true, true), 'controls', '播完且保留末帧 → 控件条常驻');
   // 未播放 / 结束：控件条不渲染
   ok(NODES.VideoControls({ mode: 'play' }) == null, '未播放不得渲染控件条');
   ok(NODES.VideoControls({ mode: 'replay' }) == null, '播放结束不得渲染控件条');
   // 播放中：控件条出现，含播放/暂停、可拖动进度、当前/总时长、音量（含静音）
   const cels = findAll(NODES.VideoControls({
-    mode: 'controls', current: 5, duration: 20, volume: 0.6, muted: false,
-    onToggle: noop, onSeek: noop, onVolume: noop, onMute: noop,
+    mode: 'controls', playing: true, current: 5, duration: 20, volume: 0.6, muted: false,
+    onToggle: noop, onSeek: noop, onVolume: noop, onMute: noop, onGrab: noop,
   }));
   ok(cels.some((e) => hasClass(e, 'dshic-media-ctl')), '播放中缺少控件条');
   const ranges = cels.filter((e) => e.type === 'input' && e.props.type === 'range');
@@ -1310,10 +1312,11 @@ const barsOn = () => HDR() + FOOT();
   const ctlBtns = cels.filter((e) => e.type === 'button');
   ok(ctlBtns.some((b) => /暂停|Pause/.test(String(b.props.title || ''))), '控件条缺少播放/暂停按钮');
   ok(ctlBtns.some((b) => /静音|Mute/.test(String(b.props.title || ''))), '控件条缺少静音切换按钮');
+  ok(ctlBtns.some((b) => b.props['data-role'] === 'ctl-grab'), '控件条缺少截帧入口（暂停后角标动作区会被隐藏）');
   // 静音态：音量归零、按钮切到「取消静音」
   const mutedEls = findAll(NODES.VideoControls({
-    mode: 'controls', current: 0, duration: 10, volume: 0.1, muted: true,
-    onToggle: noop, onSeek: noop, onVolume: noop, onMute: noop,
+    mode: 'controls', playing: true, current: 0, duration: 10, volume: 0.1, muted: true,
+    onToggle: noop, onSeek: noop, onVolume: noop, onMute: noop, onGrab: noop,
   }));
   const mutedVol = mutedEls.find((e) => e.type === 'input' && e.props.type === 'range' && Number(e.props.max) === 1);
   ok(!!mutedVol && Number(mutedVol.props.value) === 0, '静音时音量滑杆必须归零');
@@ -1323,12 +1326,13 @@ const barsOn = () => HDR() + FOOT();
   ok(!!ctlEl && typeof ctlEl.props.onPointerDown === 'function' && typeof ctlEl.props.onClick === 'function', '控件条缺少事件拦截（点它会误弹生成面板）');
   // 源码契约：timeupdate 驱动；play/pause/ended 切换显隐；不用原生 controls
   ok(/onTimeUpdate/.test(src), '视频缺少 timeupdate 进度驱动');
-  ok(/onPause: \(\) => setPlaying\(false\)/.test(src), '暂停时必须撤掉控件条（playing=false）');
-  ok(/onEnded: \(\) => \{[^}]*setPlaying\(false\);[^}]*setEnded\(true\);/.test(src), '播放结束必须撤掉控件条并进入重播态');
-  ok(/const vidMode = videoUiMode\(playing, ended\)/.test(src), '视频控件显隐未走纯函数状态机');
+  ok(/onPause: \(\) => setPlaying\(false\)/.test(src), '暂停时必须保留当前帧（playing=false，holdVideo 仍挂载）');
+  ok(/onEnded: \(\) => \{[^}]*setPlaying\(false\);[^}]*setEnded\(true\);/.test(src), '播放结束必须保留末帧并进入重播态');
+  ok(/const vidMode = videoUiMode\(playing, ended, videoMounted\)/.test(src), '视频控件显隐未走纯函数状态机');
   // 播放后才挂 <video>（默认只有 poster）：控件条/播放键仍只由 vidMode 决定，且仅视频节点
   ok(/done && kind === 'video' && vidMode !== 'controls'/.test(src) && /done && kind === 'video' && vidMode === 'controls'/.test(src),
     '播放键/控件条的渲染条件必须是 vidMode（且仅视频节点）');
+  ok(/const videoMounted = done && kind === 'video' && \(playing \|\| holdVideo\)/.test(src), '暂停保留当前帧必须走 videoMounted 口径');
   ok(/\.dshic-media-ctl\{[^}]*position:absolute/.test(src), '控件条必须是画面内的底部浮层（不挤压画面比例）');
   {
     const vi = src.indexOf("key: 'vid', ref: videoRef");

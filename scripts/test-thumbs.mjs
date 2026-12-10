@@ -41,7 +41,7 @@ ok(/src: thumbUrlV, draggable: false, decoding: 'async',/.test(cli), '图片节�
 ok(!/src: assetUrlV, draggable: false,/.test(cli), '图片节点不得再直接加载原图');
 ok(/const \[playUrl, setPlayUrl\] = useState\(null\)/.test(cli), '视频应使用按需 playUrl');
 ok(/src: playUrl \|\| undefined,/.test(cli), '视频节点 src 必须来自 playUrl（播放时才取）');
-ok(/if \(!videoPlaying\) \{ setPlayUrl\(null\);/.test(cli), '未播放时应释放原视频 URL');
+ok(/if \(!videoMounted\) \{ setPlayUrl\(null\);/.test(cli), '未播过/换资产时应释放原视频 URL（暂停保留当前帧）');
 ok(/const u = await assetUrl\(n\.data\.assetId\)\.catch\(\(\) => null\);\s*\n\s*if \(u\) openLightbox\('image', u/.test(cli), '双击放大时应按需取原图');
 ok(/const thumbFailed = new Set\(\)/.test(cli) && /thumbIsFailed/.test(cli), '缺少缺失负缓存');
 ok(/T\('mediaMissing'\)/.test(cli) && /T\('retry'\)/.test(cli), '缺少缺失素材占位与重试文案');

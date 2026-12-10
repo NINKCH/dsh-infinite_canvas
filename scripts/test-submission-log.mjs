@@ -243,10 +243,7 @@ function extractFn(startMarker, endMarker) {
 }
 const mentionPure = /\/\/ <<<MENTION_PURE_BEGIN>>>([\s\S]*?)\/\/ <<<MENTION_PURE_END>>>/;
 const catLabelStub = (c) => ({ character: '角色', scene: '场景', prop: '道具', general: '通用' }[c] || '通用');
-const { parseMentions } = new Function('catLabel', 'effLang', mentionPure.exec(src)[1] + '\nreturn { parseMentions };')(catLabelStub, () => 'zh');
-const matchBibleEntity = new Function('return (' + extractFn('function matchBibleEntity(name, bible) {', '/** 资产是否属于某实体') + ')')();
-const repairUnclosedMentions = new Function('return (' + extractFn('function repairUnclosedMentions(text, knownNames) {', '/** 设定集里的全部资产名') + ')')();
-const bibleNames = new Function('return (' + extractFn('function bibleNames(bible) {', '/** 设定集风格锚') + ')')();
+const { parseMentions, matchBibleEntity, repairUnclosedMentions, bibleNames } = new Function('catLabel', 'effLang', mentionPure.exec(src)[1] + '\nreturn { parseMentions, matchBibleEntity, repairUnclosedMentions, bibleNames };')(catLabelStub, () => 'zh');
 const effLang = () => 'zh'; // 沙箱无宿主语言 → 中文（与 client.js 默认一致，确定性）
 
 const graph = SYNC.graph();

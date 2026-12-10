@@ -74,6 +74,8 @@ const SUITE = [
   { name: 'test-tools.mjs', desc: '对话工具 schema 与返回值契约' },
   { name: 'test-skill-inject.mjs', desc: '内置专家人设硬规则 / 技能注入 Harness / 技能快捷键契约' },
   { name: 'test-mentions.mjs', desc: '@引用解析（设定集匹配 / [图N] 绑定 / 资产设定图提示词）' },
+  { name: 'test-video-history.mjs', desc: '视频历史版本：共享切换 / 生成中拒绝 / 尾帧作废 / 重算撤销落盘' },
+  { name: 'test-frame-grab.mjs', desc: '视频截帧：任意时间点 / 原生分辨率 PNG / 落盘建点 / 暂停后入口' },
   { name: 'test-ref-ownership.mjs', desc: '参考图严格=连线 / 绑定弹窗分页拉全 / 设定文字注入视频提示词' },
   { name: 'test-segment-plan.mjs', desc: '按镜头切段：切点只在换场/特写/新角色 / 连续动作不拆 / 时长上限 / 强弱模型分流 / 提示词四件套' },
   { name: 'test-submission-log.mjs', desc: '提交留痕/校验门（0.20.2）：redact 三条红线 / JSONL 追加裁剪写失败不炸 / 同一组装 p 逐字相等 / 校验门逐条触发' },

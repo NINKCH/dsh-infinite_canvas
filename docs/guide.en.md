@@ -54,7 +54,7 @@ You don't have to flip between the **Chat** and **Canvas** views: the canvas als
 
 ![Bible modal (ZH UI)](./images/panel-bible-zh.png)
 
-**Why the bible matters**: it is the single source of truth for cross-shot, cross-episode consistency — every script, storyboard and video call automatically carries it; an `@Chen Shi` mention in a prompt automatically attaches that entity's description and reference assets, so **you never re-describe a character's looks**.
+**Why the bible matters**: it is the single source of truth for cross-shot, cross-episode consistency — every script, storyboard and video call automatically carries it; an `@Chen Shi` mention automatically carries that entity's description, so **you never re-describe a character's looks**. Reference images still come from wires: `@` candidates list only the bible plus assets already wired into this node; the optional "auto-link refs from @mentions" setting wires clearly named image nodes into `ref` before generation (default on, can be turned off, and is undoable).
 
 > 💡 Batch tip: "Fill in every character/scene/prop description until it's production-ready" — pure batch form-filling, far faster via chat.
 
@@ -106,7 +106,7 @@ Generated assets land in the **Assets** tab, organized by category (Character / 
 
 1. Reads scene 1's shot list from the storyboard (the shot sequence comes from there, never invented);
 2. Creates a video node wired to the storyboard — all shots (order + durations) compose ONE prompt and the video model renders the whole clip in one call (hard cuts by the model);
-3. Wires the scene's reference assets to the video node's reference port (`[图1] Character-ChenShi, [图2] Scene-CityStreet…`); `@mentions` in the prompt attach their assets automatically;
+3. Wires the scene's reference assets to the video node's reference port (`[图1] Character-ChenShi, [图2] Scene-CityStreet…`); wired assets can be referenced with `@name`, and the optional auto-link setting wires clearly named image nodes into `ref` before generation;
 4. Runs and polls; when done it **extracts the tail frame** onto the `last` port — scene 2 chains via tail-frame → first-frame for visual continuity.
 
 Scene 1's result: the video node with preview, bound references, and the tail-frame asset (the Assets panel gains "Ep1-Scene1 video" and "tail frame" cards):
@@ -142,7 +142,8 @@ After the chat batch is done, the canvas is where you polish:
 - **Swap references**: the video node's reference list supports reorder (↑↓), remove, and re-attach from the asset page;
 - **Parameters**: per-scene duration (≤15s), ratio (16:9/9:16…), resolution (720P/1080P) switch right on the node;
 - **Mask inpainting**: image nodes support brush-mask partial redraw;
-- **History**: each media node keeps the last 8 results — click a thumbnail to roll back;
+- **History**: each media node keeps the last 8 results; video nodes also show a version badge at the top-right that opens a history panel; "More → History" uses the same switch. Switching invalidates that version's tail frame and is undoable with Ctrl+Z;
+- **Frame grab**: while a video is playing or paused, click "Grab frame" in the controls bar or footer to export any point at native resolution as a new image node;
 - **Re-wire**: unhappy with a scene's storyboard? Wire its text node to another storyboard and re-break.
 
 **Recommended rhythm**: let chat finish the 80% batch → polish the 20% you care about on the canvas → have chat re-run the changed parts.

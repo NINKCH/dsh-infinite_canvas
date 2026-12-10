@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * 画布性能回归（P0-A / P0-B / P1 / P2，dev-only，不随包发布）：
- *   1) 空闲视频只渲染 <img poster>，不挂 <video>；playing 后才挂，暂停/播完卸载；
+ *   1) 空闲视频只渲染 <img poster>，不挂 <video>；playing 后才挂，播过一次后暂停/播完保留当前帧；
  *   2) 有 poster 即 ready；poster 失败 error；骨架只在无 poster 时出现；
  *   3) videoPosterUrl：缓存 / 并发去重 / 404→生成→POST /api/poster→落盘 URL / 失败静默 / 并发≤2；
  *   4) Host POST /api/poster：正常写入、非法 rel 拒绝、GET 回读 200；
@@ -178,7 +178,7 @@ const countCalls = (pred) => fetchCalls.filter(pred).length;
 const resetFetch = () => { fetchCalls.length = 0; posterOnDisk = false; };
 ok(!!PERF, '未暴露 window.__DSH_IC_PERF__（测试缝隙缺失）');
 
-// 1) 空闲视频只画 poster；播放才挂 <video>；暂停/播完卸载
+// 1) 空闲视频只画 poster；播放才挂 <video>；播过一次后暂停/播完保留当前帧
 {
   const node = { id: 'n-v1', type: 'video', x: 0, y: 0, w: 640, h: 424, data: { assetId: 'v1', label: 'video' } };
   const props = { n: node, kind: 'video', refSig: '' };
@@ -198,14 +198,19 @@ ok(!!PERF, '未暴露 window.__DSH_IC_PERF__（测试缝隙缺失）');
   ok(vid && vid.props.preload === 'auto', '播放中的 <video> preload 不是 auto');
   ok(vid && typeof vid.props.onDoubleClick === 'function' && typeof vid.props.onClick === 'function', '<video> 双击播放/单击开面板事件丢失');
   els = renderVideo({ 6: true });
-  ok(!els.some((e) => e.type === 'video'), '暂停/播完后 <video> 未被卸载（应回到 poster）');
+  ok(!els.some((e) => e.type === 'video'), '播完且未保留时 <video> 才卸载（应回到 poster）');
   ok(els.some((e) => hasClass(e, 'dshic-media-play') && hasClass(e, 'is-replay')), '播完后圆形键没有切成重播态');
+  // PATCH-VIDEO-PAUSE：播过后暂停/播完保留当前帧（hook 13 = holdVideo；12=toolsOpen）
+  els = renderVideo({ 13: true });
+  ok(els.some((e) => e.type === 'video'), '暂停且 holdVideo=true 时未保留 <video>（当前帧会丢）');
+  els = renderVideo({ 6: true, 13: true });
+  ok(els.some((e) => e.type === 'video'), '播完且 holdVideo=true 时末帧被卸载');
   const imgNode = { id: 'n-i1', type: 'image', x: 0, y: 0, w: 360, h: 360, data: { assetId: 'i1', label: 'img' } };
   stateOverrides = { 0: '/api/file?rel=projects/p/image/i1.png.thumb.jpg', 4: 'ready' };
   const imgEls = allInner(PERF.MediaNodeBodyInner({ n: imgNode, kind: 'image', refSig: '' }));
   ok(imgEls.some((e) => e.type === 'img' && String(e.props.src || '').includes('.thumb.jpg')), '图片节点应渲染缩略图 <img>');
     ok(!imgEls.some((e) => e.type === 'img' && /i1\\.png$/.test(String(e.props.src || ''))), '图片节点不得直接加载原图');
-  ok(!els.some((e) => e.type === 'video'), '图片节点不应出现 <video>');
+  ok(!imgEls.some((e) => e.type === 'video'), '图片节点不应出现 <video>');
   // 浏览器级可见性裁剪：视口外媒体内容跳过绘制；节点框/端口仍在节点层，不裁端口
   ok(/\.dshic-media-wrap\{[^}]*content-visibility:auto/.test(src), '媒体内容缺少 content-visibility:auto（无可见性裁剪）');
   ok(!/\.dshic-node\{[^}]*contain:paint/.test(src), '节点容器用了 paint containment（会裁掉端口圆点）');
@@ -430,7 +435,7 @@ async function hostPosterTest() {
     process.exit(1);
   }
   console.log('✓ 画布性能测试通过：');
-  console.log('  · 视频空闲只画 poster / 播放才挂 <video> / 暂停播完卸载；有 poster 即 ready，骨架只出现一次');
+  console.log('  · 视频空闲只画 poster / 播放才挂 <video> / 播过后暂停播完保留当前帧；有 poster 即 ready，骨架只出现一次');
   console.log('  · poster：HEAD 探测 → 离屏首帧 → POST 落盘；缓存 / 并发去重 / 并发≤2 / 失败静默');
   console.log('  · idbGet：sqlite 先服务端（不查 IDB），miss 只查一次；JSON 模式走 IDB；RPC 异常回退');
   console.log('  · 拖动：pointermove 合并 rAF、零 notify、imperative style；pointerup 恰 1 次 notify；is-node-dragging 收尾');
