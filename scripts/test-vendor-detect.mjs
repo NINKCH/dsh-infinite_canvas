@@ -81,6 +81,33 @@ ok(detect({ vendor: '', model: '', url: '' }) === 'openai', 'URL 兜底：全空
 ok(detect({ vendor: '', model: '', protocol: 'seedance' }) === 'seedance', 'protocol=seedance → seedance');
 ok(detect({ vendor: '', model: '', url: 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks' }) === 'seedance', 'URL 兜底：contents/generations/tasks → seedance');
 
+// ---------------- ③b Seedance 原生音频参考（issue #9） ----------------
+{
+  ok(SEG.VIDEO_REF_CAPS && SEG.VIDEO_REF_CAPS.seedance && SEG.VIDEO_REF_CAPS.seedance.audio === 3,
+    'Seedance 原生路径参考音频上限应为 3（与 runner 截断/告警同口径）');
+  ok(typeof SEG.seedanceAudioRefItems === 'function', '缺少 seedanceAudioRefItems 纯函数（音频项组装不可回归）');
+  if (typeof SEG.seedanceAudioRefItems === 'function') {
+    const items = SEG.seedanceAudioRefItems(['data:audio/mp3;base64,AAA', '', null]);
+    ok(items.length === 1, 'seedanceAudioRefItems 应过滤空值（实际 ' + items.length + ' 项）');
+    ok(items[0] && items[0].type === 'audio_url' && items[0].role === 'reference_audio',
+      'Seedance 音频项必须是 audio_url + role:reference_audio');
+    ok(items[0] && items[0].audio_url && items[0].audio_url.url === 'data:audio/mp3;base64,AAA',
+      'Seedance 音频项必须保留音频 dataURL');
+    const mp3 = SEG.seedanceAudioRefItems(['data:audio/mpeg;base64,AAA']);
+    ok(mp3[0] && /^data:audio\/mp3;/.test(mp3[0].audio_url.url),
+      'MP3 的 audio/mpeg MIME 应归一为方舟要求的 data:audio/mp3');
+  }
+  const sStart = src.indexOf('async function seedanceVideo');
+  const sEnd = src.indexOf('\n    async function ', sStart + 10);
+  const sBody = src.slice(sStart, sEnd > 0 ? sEnd : src.length);
+  ok(sStart > 0, '未能定位 seedanceVideo');
+  ok(/o\.audioRefs/.test(sBody), 'seedanceVideo 未读取 o.audioRefs');
+  ok(/slice\(0,\s*3\)/.test(sBody), 'seedanceVideo 未把参考音频截到 3 条');
+  ok(/seedanceAudioRefItems\(/.test(sBody), 'seedanceVideo 未使用 seedanceAudioRefItems 组装音频项');
+  ok(/audioRefs\.length > 0/.test(sBody), '有音频参考时未强制 generate_audio: true');
+  ok(/rawRefs\.length \|\| audioRefs\.length/.test(sBody), '首帧+音频参考时未降级首帧（方舟首帧与多模态参考互斥）');
+}
+
 // ---------------- ④ 空对象/缺参 ----------------
 ok(detect(null) === 'openai', 'null → openai');
 ok(detect({}) === 'openai', '空对象 → openai');

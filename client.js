@@ -78,7 +78,7 @@ function revealCanvasInRight() {
       },
       'video': {
         // 合并类型：旧的「视频生成」与「视频资产」两种节点归一到这里。
-        inputs: [{ id: 'prompt', kind: 'text' }, { id: 'frame', kind: 'image' }, { id: 'ref', kind: 'image' }],
+        inputs: [{ id: 'prompt', kind: 'text' }, { id: 'frame', kind: 'image' }, { id: 'ref', kind: 'image' }, { id: 'vref', kind: 'video' }],
         // last = 真·最后一帧（画面结尾）；tailpick = 续帧接力的最佳选帧（动作进行中/清晰/不抖）
         outputs: [{ id: 'out', kind: 'video' }, { id: 'tailpick', kind: 'image' }, { id: 'last', kind: 'image' }],
       },
@@ -102,6 +102,9 @@ function revealCanvasInRight() {
       if (!doc || typeof doc !== 'object') return doc;
       for (const n of Object.values(doc.nodes || {})) {
         normalizeNode(n);
+        // 旧文档/外部写入可能把 shots[].dialogue 存成字符串：载入即归一成 [{role,line}]，渲染与提示词只认这一种形状
+        const shs = n && n.data && n.data.shots;
+        if (Array.isArray(shs)) for (const sh of shs) if (sh && typeof sh === 'object') sh.dialogue = dlgList(sh);
         // 旧文档里 360×360 的图片/视频盒子会在预览上下/左右留白：按记录比例（或资产尺寸）校正
         normalizeMediaNodeSize(n);
       }
@@ -324,7 +327,7 @@ function revealCanvasInRight() {
       return null;
     }
     // 允许多条入线的输入端口（参考图类），其余输入端口保持单线
-    const MULTI_INPUT_PORTS = new Set(['ref', 'char', 'scene', 'prop', 'audio']);
+    const MULTI_INPUT_PORTS = new Set(['ref', 'vref', 'char', 'scene', 'prop', 'audio']);
     // 分镜端口期望的资产分类（仅用于连接时的非阻断提示）
     const PORT_CATEGORY = { char: 'character', scene: 'scene', prop: 'prop' };
     const CATEGORIES = ['character', 'scene', 'prop', 'script', 'storyboard', 'audio', 'finalcut', 'general'];
@@ -558,6 +561,10 @@ function revealCanvasInRight() {
       'combatAuto': '打斗·自动',
       'combatOn': '打斗·开',
       'combatOff': '打斗·关',
+      'movementModeLabel': '移动判定：命中轻功/墙跑/追逐的场才注入身法与追逐规则（on=本场强制按移动，off=强制不注入，auto=按剧本检测）',
+      'movementAuto': '移动·自动',
+      'movementOn': '移动·开',
+      'movementOff': '移动·关',
       'customValuePh': '自定义后回车',
       'customCountPh': '自定义 1–100 镜',
       'customSegMaxPh': '自定义 1–300 秒',
@@ -628,7 +635,7 @@ function revealCanvasInRight() {
       'videoCost': '预计 ¥{cost}（{price}/秒）',
       'videoNoPrice': '未配置视频单价',
       'videoRefCapWarn': '参考图 {n} 张超过 {vendor} 上限 {cap} 张，本次只会用前 {cap} 张',
-      'videoNoRefVendor': '{vendor} 不支持实体参考图，本次将忽略 {n} 张参考图',
+      'videoNoRefVendor': '{vendor} 当前模型不支持实体参考图，本次将忽略 {n} 张参考图',
       'videoCharPick': '从设定集加角色参考',
       'videoCharNoAssets': '该角色还没有参考图资产',
       'videoCharAdded': '已加 {n} 张角色参考',
@@ -1040,9 +1047,12 @@ function revealCanvasInRight() {
       'composerTextNoGen': '文本节点：内容即时保存，无需生成',
       'extraParamsPh': '扩展参数 JSON，如 {"use_context_ir":true}',
       'extraParamsHint': '节点级扩展参数：合并进供应商扩展参数，节点值优先',
+      'videoRefUrlsPh': '参考视频公网 URL（多个用空格/换行分隔，可留空）',
+      'videoRefUrlsHint': '仅 Seedance / Wan 需要公网 http(s) 视频 URL；本地视频请连「参考视频」端口（MiniMax H3 可直传本地视频）',
       'portPrompt': '提示词',
       'portRef': '参考图',
       'portFrame': '首帧',
+      'portVRef': '参考视频',
       'portIn': '输入',
       'portOut': '输出',
       'textPlaceholder': '输入文本内容，作为下游节点的提示词…',
@@ -1487,7 +1497,7 @@ function revealCanvasInRight() {
       'assetCategoriesFixed': '已按命名规范纠正 {n} 个资产的分类',
       'cfgExtra': '扩展参数（JSON，可选）',
       'cfgExtraHint': 'JSON 对象，逐键合并进请求体（留空不发送）——厂商专属参数如 watermark、prompt_extend、output_format、seed 等在此填写，换厂商无需改代码',
-      'vidProtocolHint': '通用 = OpenAI 风格任务接口（JUAI 等聚合平台，URL 填完整 /v1/video/generations）；Seedance 官方 = 火山方舟 contents/generations/tasks',
+      'vidProtocolHint': '通用 = 标准 OpenAI 视频接口（URL 填裸域、/v1 或 /v1/videos 均可，代码自动归一到 /v1/videos）；Seedance 官方 = 火山方舟 contents/generations/tasks',
       'vidAudioOpt': '生成同步音频（勾选才发送 generate_audio）',
       'vidOutFormat': '输出格式 output_format（留空不发送）',
       'voiceExtractBtn': '提取声音参考',
@@ -1958,6 +1968,10 @@ function revealCanvasInRight() {
       'combatAuto': 'Combat · Auto',
       'combatOn': 'Combat · On',
       'combatOff': 'Combat · Off',
+      'movementModeLabel': 'Movement gating: only scenes detected as qinggong / wall-run / chase inject the movement contract & movement-rhythm card (on = force movement for this scene, off = force none, auto = detect from script)',
+      'movementAuto': 'Movement · Auto',
+      'movementOn': 'Movement · On',
+      'movementOff': 'Movement · Off',
       'customValuePh': 'Custom, press Enter',
       'customCountPh': 'Custom 1-100 shots',
       'customSegMaxPh': 'Custom 1-300 seconds',
@@ -2028,7 +2042,7 @@ function revealCanvasInRight() {
       'videoCost': 'Est. ¥{cost} ({price}/s)',
       'videoNoPrice': 'No video unit price configured',
       'videoRefCapWarn': '{n} reference images exceed {vendor} cap of {cap}; only the first {cap} will be used',
-      'videoNoRefVendor': '{vendor} does not accept entity references; {n} reference images will be ignored',
+      'videoNoRefVendor': '{vendor} does not accept entity references in the current model; {n} reference images will be ignored',
       'videoCharPick': 'Add character refs from bible',
       'videoCharNoAssets': 'This character has no reference assets yet',
       'videoCharAdded': 'Added {n} character refs',
@@ -2440,9 +2454,12 @@ function revealCanvasInRight() {
       'composerTextNoGen': 'Text node: content saves live, nothing to generate',
       'extraParamsPh': 'Extra params JSON, e.g. {"use_context_ir":true}',
       'extraParamsHint': 'Node-level extra params merged into the provider payload; node value wins',
+      'videoRefUrlsPh': 'Public reference video URLs (space/newline separated, optional)',
+      'videoRefUrlsHint': 'Seedance / Wan require public http(s) video URLs; wire local videos to the Reference video port (MiniMax H3 accepts local uploads)',
       'portPrompt': 'prompt',
       'portRef': 'ref',
       'portFrame': 'first frame',
+      'portVRef': 'Reference video',
       'portIn': 'in',
       'portOut': 'out',
       'textPlaceholder': 'Type text used as prompt by downstream nodes…',
@@ -2888,7 +2905,7 @@ function revealCanvasInRight() {
       'assetCategoriesFixed': 'Re-categorized {n} assets by naming convention',
       'cfgExtra': 'Extra params (JSON, optional)',
       'cfgExtraHint': 'A JSON object merged into the request body (empty = not sent) — vendor-specific params like watermark, prompt_extend, output_format, seed go here; switching vendors needs no code changes',
-      'vidProtocolHint': 'Generic = OpenAI-style task API (JUAI etc., URL = full /v1/video/generations); Seedance official = Volcano Ark contents/generations/tasks',
+      'vidProtocolHint': 'Generic = standard OpenAI video API (URL = bare domain, /v1 or /v1/videos; normalized to /v1/videos automatically); Seedance official = Volcano Ark contents/generations/tasks',
       'vidAudioOpt': 'Generate synced audio (only sent when checked)',
       'vidOutFormat': 'Output format output_format (empty = not sent)',
       'voiceExtractBtn': 'Extract voice reference',
@@ -5691,6 +5708,32 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
     // 资产库里该实体的其它图（设定集绑定/历史生成/多视图）绝不自动追加——否则会出现"只连 6 张却报 9 张超限"。
     // 以下为纯函数（无副作用），供 scripts/test-mentions.mjs 抽取单测
     // <<<MENTION_PURE_BEGIN>>>
+    /** 台词归一（幂等，唯一入口）：dialogue 在任何历史数据/模型输出里都可能是
+     *  ① [{role,line}] ② "角色：台词" 字符串 ③ 字符串数组 ④ null/undefined。
+     *  所有渲染、提示词拼接、声音参考提取都必须走这里——直接 `.map` 会崩画布。 */
+    function dlgList(sh) {
+      const raw = sh && typeof sh === 'object' ? sh.dialogue : sh;
+      if (raw == null || raw === '') return [];
+      const one = (x) => {
+        if (x == null) return null;
+        if (typeof x === 'string') {
+          const s = String(x).trim();
+          if (!s) return null;
+          const m = /^([^：:]{1,24})[：:]\s*([\s\S]*)$/.exec(s);
+          return m ? { role: m[1].trim(), line: m[2].trim() } : { role: '', line: s };
+        }
+        if (typeof x === 'object') {
+          const role = String(x.role == null ? '' : x.role).trim();
+          const line = String(x.line == null ? (x.text == null ? '' : x.text) : x.line).trim();
+          return (role || line) ? { role, line } : null;
+        }
+        return null;
+      };
+      const arr = Array.isArray(raw) ? raw : String(raw).split(/[；;\n]+/);
+      const out = [];
+      for (const x of arr) { const it = one(x); if (it) out.push(it); }
+      return out;
+    }
     /** @资产名@ 的词法（双 @ 精确包裹）：终止符是闭合 @，绝不可能把后文吞进名称；
      *  名称内禁止 @、空白与常见标点。前端渲染时隐藏两个 @，名称显示为蓝色加粗。 */
     const MENTION_RE = /@([^@\s，。；：、,.;:!?！？()（）\[\]【】"'“”<>《》/\\|]{1,64}?)@/g;
@@ -5923,7 +5966,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
         if (!prevShot) seg = 'opening';
         else if (/换场|场景切换|转场|另一处|另一场景|切至|切到|次日|翌日|与此同时|数日后|[Cc]ut to/.test(shotVisualText(s))) seg = 'scene_change';
         else if (/新角色|首次出场|走进来|入镜|入场|冒出|推门进|[Ee]nters?/.test(shotVisualText(s))) seg = 'new_character';
-        else if (Number(s.duration) > 0 && Number(s.duration) < 1.5 && !(s.dialogue || []).length) seg = 'closeup';
+        else if (Number(s.duration) > 0 && Number(s.duration) < 1.5 && !dlgList(s).length) seg = 'closeup';
         else seg = 'continuation';
       }
       if (seg === 'opening' && prevShot) seg = 'continuation'; // 首段只能在第 1 镜；后面标"开场"视为续帧
@@ -6093,7 +6136,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
      */
     function planShotSegments(shots, opts) {
       const o = opts || {};
-      const list = (Array.isArray(shots) ? shots : []).filter((s) => s && (String(s.visual || '').trim() || String(s.motion || '').trim() || (Array.isArray(s.dialogue) && s.dialogue.length)));
+      const list = (Array.isArray(shots) ? shots : []).filter((s) => s && (String(s.visual || '').trim() || String(s.motion || '').trim() || dlgList(s).length));
       const maxSeconds = Math.max(1, Number(o.maxSeconds) || 15);
       const minSeconds = Math.max(0, Math.min(Number(o.minSeconds) || 2, maxSeconds));
       const warnings = [];
@@ -6360,6 +6403,34 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
         : 'series_bible (text constraints only; do not add references from it):\n' + lines.join('\n');
     }
     /**
+     * 逐镜「动作细节」字段（两条视频提示词编译路径的唯一事实源）：
+     * timeBeats / camera / vfx / 打斗因果。visual 与 motion 由调用方先写。
+     * 为什么必须共享：有参考图时走 buildStructuredVideoPrompt，无参考图时走
+     * buildStoryboardVideoPrompt；两条路径曾经各写各的，结构化路径静默丢掉这四类字段，
+     * 导致「导演镜头语言 / 动作节拍 / 特殊技能」在最后一公里消失。
+     */
+    function shotActionDetailParts(s, opts) {
+      const o = opts || {};
+      const zh = o.zh !== false;
+      const rewrite = typeof o.rewrite === 'function' ? o.rewrite : (x) => x;
+      const out = [];
+      const beats = Array.isArray(s && s.timeBeats)
+        ? s.timeBeats.map((b) => rewrite(String(b || '').trim())).filter(Boolean)
+        : [];
+      if (beats.length) {
+        out.push((zh ? '动作节拍（按时间推进，不可省略任何一拍）：' : 'Action beats (in order, none may be skipped): ')
+          + beats.join(zh ? ' → ' : ' -> '));
+      }
+      const cam = rewrite(String((s && s.camera) || '').trim());
+      if (cam) out.push((zh ? '机位/焦段/运镜：' : 'Camera/lens/move: ') + cam);
+      const vfx = rewrite(String((s && s.vfx) || '').trim());
+      if (vfx) out.push((zh ? '特效（必须可见）：' : 'VFX (must be visible): ') + vfx);
+      const cct = typeof combatCausalityText === 'function' ? combatCausalityText(s, zh) : '';
+      if (cct) out.push(rewrite(cct));
+      return out;
+    }
+
+    /**
      * 由分镜表 + 参考图生成「参考生成」结构化提示词。
      * 段名保持英文（与厂商优化后的协议一致），正文用中文；没有参考图时返回 ''（调用方回退到普通提示词）。
      * @param shots 分镜镜头（visual/motion/duration/dialogue/sfx/title/characters/scene/props）
@@ -6370,7 +6441,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
     function buildStructuredVideoPrompt(shots, refs, bible, opts) {
       const o = opts || {};
       const zh = o.zh !== false;
-      const list = (shots || []).filter((s) => s && (String(s.visual || '').trim() || String(s.motion || '').trim() || (s.dialogue || []).length));
+      const list = (shots || []).filter((s) => s && (String(s.visual || '').trim() || String(s.motion || '').trim() || dlgList(s).length));
       if (!list.length) return '';
       // 主体分配：一个实体一个 Subject，可对应多张 Picture；顺序 = 参考图中首次出现
       const subjects = [];
@@ -6440,7 +6511,8 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       };
       const appearsIn = (sub) => list.map((_, i) => i + 1).filter((idx) => {
         const s = list[idx - 1];
-        const hay = [s.visual, s.motion, s.title, (s.characters || []).join(' '), s.scene, (s.props || []).join(' '), (s.dialogue || []).map((d) => d && d.role).join(' ')].join(' ');
+        const hay = [s.visual, s.motion, s.title, (s.characters || []).join(' '), s.scene, (s.props || []).join(' '), dlgList(s).map((d) => d && d.role).join(' '),
+          (s.timeBeats || []).join(' '), s.camera, s.vfx, s.attack, s.reaction, s.impact, s.initiative, s.nextCombat].join(' ');
         return hay.includes(sub.name);
       });
       const outs = [];
@@ -6474,7 +6546,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       outs.push('detailed_description:');
       const style = bibleStyleAnchor(bible);
       if (style) outs.push((zh ? '风格：' : 'Style: ') + style);
-      const hasDialogue = list.some((s) => (s.dialogue || []).some((d) => String((d && d.line) || '').trim()));
+      const hasDialogue = list.some((s) => dlgList(s).some((d) => String((d && d.line) || '').trim()));
       if (hasDialogue) {
         outs.push(zh
           ? '台词必须由画面内对应的主体当场开口说出（口型与台词同步、语气贴合情绪）；严禁画外音/旁白。'
@@ -6497,7 +6569,8 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
         if (visual) parts.push(visual);
         const motion = rewrite(String(s.motion || '').trim());
         if (motion) parts.push((zh ? '运镜/动作：' : 'Camera/Action: ') + motion);
-        const dls = (s.dialogue || [])
+        parts.push(...shotActionDetailParts(s, { zh, rewrite }));
+        const dls = dlgList(s)
           .map((d) => ({ role: String((d && d.role) || '').trim(), line: String((d && d.line) || '').trim() }))
           .filter((d) => d.line);
         if (dls.length) {
@@ -6716,6 +6789,25 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
      *  参考图是用户显式决策，自动追加会造成"只连 6 张却按 9 张报厂商超限"（两处统计口径打架）。
      *  @引用只负责两件事：① 注入设定集**文字**（外观/声音，见 entityBibleBlock）② 提供声音参考资产。
      *  唯一事实源：连线 + refOrder（面板角标 [图N]、提示词绑定与厂商上送都用这同一份列表）。 */
+    /** 节点上的参考视频公网 URL：data.videoRefUrls（数组或多行字符串）+ 扩展参数 video_urls。
+     *  Ark/Wan 官方只收公网 http(s) URL；本地视频走 vref 端口，由各 runner 决定能否直传。 */
+    function videoRefUrlList(data) {
+      const d = data || {};
+      const out = [];
+      const add = (u) => {
+        const s = String(u || '').trim();
+        if (/^https?:\/\//i.test(s) && !out.includes(s)) out.push(s);
+      };
+      const raw = d.videoRefUrls;
+      if (Array.isArray(raw)) for (const u of raw) add(u);
+      else String(raw || '').split(/[\r\n,，\s]+/).forEach(add);
+      try {
+        const ex = parseExtraParams(d.vidExtra);
+        const arr = ex && (ex.video_urls || ex.videoUrls || ex.videos);
+        if (Array.isArray(arr)) for (const u of arr) add(u);
+      } catch { /* 扩展参数非法时忽略，提交时会显式报错 */ }
+      return out;
+    }
     async function collectRefs(n, prompt, bible) {
       const out = [];
       const edges = S.graph.edges.filter((x) => x.toNode === n.id && x.toPort === 'ref');
@@ -6743,7 +6835,23 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
           if (blob) audioBlobs.push({ blob, name: (rec && rec.name) || r.name, entity: r.entity, assetId: r.assetId });
         } catch { /* 忽略 */ }
       }
-      return { refs: out, entities: bundle.entities, audioBlobs };
+      // 参考视频：① 显式 vref 连线（本地视频资产）② 节点上的公网视频 URL（Ark/Wan 只认公网 URL）。
+      // 本地视频是否需要上传由各 runner 判断；采集层不做隐式上传。
+      const videoBlobs = [];
+      const vrefEdges = S.graph.edges.filter((x) => x.toNode === n.id && x.toPort === 'vref');
+      for (const e of vrefEdges) {
+        const src = S.graph.nodes[e.fromNode];
+        if (!src) continue;
+        const aid = servedAssetId(src, e.fromPort);
+        if (!aid) continue;
+        try {
+          const rec = await idbGet(aid);
+          const blob = await assetBlob(aid);
+          if (blob) videoBlobs.push({ assetId: aid, blob, name: (rec && rec.name) || '', category: (rec && rec.category) || 'general', source: 'wired' });
+        } catch { /* 单个失败不影响其余 */ }
+      }
+      const videoUrls = videoRefUrlList(n.data);
+      return { refs: out, videoBlobs, videoUrls, entities: bundle.entities, audioBlobs };
     }
 
     function outLangLine() {
@@ -8188,6 +8296,40 @@ function queueThumb(assetId) {
         }
       }
     }
+    /** 分辨率档位 + 画幅 → 标准 OpenAI 视频接口的 size 像素。
+     *  官方文档只接受 1280x720 / 1920x1080 / 720x1280 / 1080x1920 / 640x480 / 480x640。 */
+    function openaiVideoSize(resolution, ratio) {
+      const r = String(ratio || '16:9');
+      const vertical = /^(9:16|3:4|4:5|2:3)$/.test(r);
+      const res = String(resolution || '720P').toUpperCase();
+      if (res.includes('1080')) return vertical ? '1080x1920' : '1920x1080';
+      // 480 档白名单只有 4:3 的 640x480 / 480x640；16:9 等宽画幅没有精确像素，
+      // 硬塞 640x480 会把画幅改成 4:3。改用档位别名（网关接受 480p/720p/1080p 作别名）。
+      if (res.includes('480')) return /^4:3$/.test(r) || /^3:4$/.test(r) ? (vertical ? '480x640' : '640x480') : '480p';
+      return vertical ? '720x1280' : '1280x720';
+    }
+    /** TD 公共协议请求体（官方文档方式二）：POST 同一 /v1/videos，但必须带 X-TD-Contract: td.video.v1。
+     *  字段 duration / ratio / resolution / mode / input.media[]，支持 reference_image 多图与 480p。 */
+    async function buildTdVideoBody(m) {
+      const o = m || {};
+      const media = Array.isArray(o.media) ? o.media : [];
+      const urls = await Promise.all(media.map((b) => blobToDataUrlScaled(b)));
+      const items = urls.filter(Boolean).map((url) => ({ type: 'reference_image', url }));
+      const out = {
+        ...(o.model ? { model: o.model } : {}),
+        prompt: String(o.prompt || ''),
+        duration: Math.max(2, Math.min(30, Math.round(Number(o.seconds) || 5))),
+        resolution: String(o.resolution || '720P').toLowerCase(),
+        ratio: String(o.ratio || '16:9'),
+        mode: items.length ? 'multi_ref' : 'text_to_video',
+      };
+      if (items.length) out.input = { media: items };
+      const params = {};
+      if (o.generateAudio === true) params.generate_audio = true;
+      if (String(o.outputFormat || '').trim()) params.output_format = String(o.outputFormat).trim();
+      if (Object.keys(params).length) out.parameters = params;
+      return out;
+    }
     /** 跨镜衔接标注（短剧分镜链式生成的行业标准做法）：图1=上一镜尾帧（仅用于衔接），
      *  图2..N=实体参考图（名称与 o.refNames 对齐）。Seedance 的 first_frame 与 reference_image 互斥，
      *  尾帧+参考图同连时尾帧降级为第一张衔接参考图，靠顺序+标注控制用途。 */
@@ -8198,6 +8340,41 @@ function queueThumb(assetId) {
       parts.push('除 [图1] 用于衔接外，各实体外观须与对应参考图一致');
       return '（' + parts.join('；') + '）';
     }
+    /** Seedance 原生 content[] 的音频参考项：与 H3/三宝路径同口径（audio_url + reference_audio）。
+     *  单独成纯函数，避免原生路径再次漏发（issue #9）。 */
+    function seedanceAudioRefItems(dataUrls) {
+      return (Array.isArray(dataUrls) ? dataUrls : [])
+        .filter((u) => typeof u === 'string' && u)
+        .map((raw) => {
+          // 方舟 Base64 数据 URI 的音频格式写 mp3/wav；浏览器 Blob 常见 MIME 是 audio/mpeg。
+          const url = String(raw)
+            .replace(/^data:audio\/mpeg;/i, 'data:audio/mp3;')
+            .replace(/^data:audio\/(?:x-wav|wave);/i, 'data:audio/wav;');
+          return { type: 'audio_url', audio_url: { url }, role: 'reference_audio' };
+        });
+    }
+    /** 参考视频提示：视频不作为 [图N] 绑定（参考图列表只属于图片），单独按 [视频N] 标注。 */
+    function videoMediaNote(names) {
+      const list = (Array.isArray(names) ? names : []).map((x) => String(x || '').trim()).filter(Boolean);
+      if (!list.length) return '';
+      return '（参考视频：' + list.map((n, i) => '[视频' + (i + 1) + '] ' + (n || '视频' + (i + 1))).join('、')
+        + '；请参考其动作/镜头/风格）';
+    }
+    /** 视频参考项的统一组装。Ark/Wan 官方 video_url 只收公网 URL；MiniMax H3 还接受 data:video 数据 URI。 */
+    function videoRefItems(urls, flavor, allowData) {
+      const out = [];
+      for (const raw of (Array.isArray(urls) ? urls : [])) {
+        const url = String(raw || '').trim();
+        if (!url) continue;
+        if (!/^https?:\/\//i.test(url) && !(allowData && /^data:video\//i.test(url))) continue;
+        if (flavor === 'wan') out.push({ type: 'reference_video', url });
+        else out.push({ type: 'video_url', video_url: { url }, role: 'reference_video' });
+      }
+      return out;
+    }
+    function seedanceVideoRefItems(urls) { return videoRefItems(urls, 'seedance', false); }
+    function minimaxV2VideoRefItems(urls) { return videoRefItems(urls, 'minimax', true); }
+    function wanVideoRefMedia(urls) { return videoRefItems(urls, 'wan', false); }
     /** 火山方舟 Seedance 官方协议：创建任务 → 轮询 → 下载（支持首帧 + 最多 4 张参考图）。 */
     async function seedanceVideo(prompt, frameBlob, refs, s, opts) {
       if (!s.url) throw new Error('未配置视频 API');
@@ -8222,10 +8399,21 @@ function queueThumb(assetId) {
           return await relayVideoContentFallback(gw + '/video/generations', gwText, frameBlob, o, s, headers);
         }
       }
-      // first_frame 与 reference_image 互斥（网关 400）。跨镜衔接（尾帧+参考图同连）→
-      // 首帧降级为第一张衔接参考图：全部按 reference_image 传、提示词按序标注、比例不锁 adaptive
+      // first_frame 与 reference_image/参考音频互斥（网关 400）。跨镜衔接（尾帧+参考图同连）→
+      // 首帧降级为第一张衔接参考图：全部按 reference_image 传、提示词按序标注、比例不锁 adaptive。
+      // 仅有首帧 + 角色音色参考时同样降级：方舟「首帧」与「多模态参考（含音频）」是互斥场景。
       const rawRefs = o.hardFrame ? [] : (refs || []).slice(0, 8);
-      const downgrade = Boolean(frameBlob && rawRefs.length);
+      const audioRefs = Array.isArray(o.audioRefs) ? o.audioRefs.slice(0, 3) : [];
+      const videoRefs = Array.isArray(o.videoRefs) ? o.videoRefs.slice(0, 3) : [];
+      const videoUrls = [];
+      for (const v of videoRefs) {
+        if (v && v.url && /^https?:\/\//i.test(v.url)) videoUrls.push(v.url);
+        else if (v && v.blob && o.warn) o.warn('Seedance 参考视频需要公网 URL：本地视频「' + (v.name || '') + '」未发送');
+      }
+      const downgrade = Boolean(frameBlob && (rawRefs.length || audioRefs.length || videoRefs.length));
+      if (frameBlob && (audioRefs.length || videoRefs.length) && !rawRefs.length && o.warn) {
+        o.warn('Seedance 不支持首帧与参考音频/视频混用：首帧已降级为参考图，保留多模态参考');
+      }
       const refBlobs = downgrade ? [frameBlob].concat(rawRefs) : rawRefs;
       let text = prompt;
       if (downgrade) {
@@ -8236,6 +8424,15 @@ function queueThumb(assetId) {
       const content = [{ type: 'text', text }];
       if (frameBlob && !downgrade) content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(frameBlob) }, role: 'first_frame' });
       for (const b of refBlobs) content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(b) }, role: 'reference_image' });
+      // 角色音色参考：与 H3/三宝/网关同口径（audio_url + reference_audio）。
+      // o.audioRefs 是 Blob[]（generateVideo 已按 @引用/设定集收集）；原生路径最多 3 条。
+      const audioDataUrls = [];
+      for (const a of audioRefs) {
+        try { audioDataUrls.push(await blobToDataUrl(a)); }
+        catch { if (o.warn) o.warn('参考音频编码失败，已跳过该段（音色参考可能不完整）'); }
+      }
+      content.push(...seedanceAudioRefItems(audioDataUrls));
+      content.push(...seedanceVideoRefItems(videoUrls));
       const body = {
         model: s.model,
         content,
@@ -8243,8 +8440,8 @@ function queueThumb(assetId) {
         resolution: (o.resolution || '720P').toLowerCase(),
         watermark: s.watermark === true,
         // generate_audio 官方默认 true（2.5/2.0 系列）——仅在用户勾选时显式发送 true；不发送时用厂商默认，
-        // 避免"未勾选就被静默静音"（透传原则：厂商默认优先）
-        ...(s.generateAudio === true ? { generate_audio: true } : {}),
+        // 避免"未勾选就被静默静音"（透传原则：厂商默认优先）。有音频参考时必须显式 true，否则参考无意义。
+        ...((s.generateAudio === true || audioRefs.length > 0) ? { generate_audio: true } : {}),
       };
       try { const extra = parseExtraParams(s.extra); if (extra) Object.assign(body, extra); } catch (e) { throw new Error('视频 API 扩展参数配置有误：' + ((e && e.message) || e)); }
       body.ratio = (frameBlob && !downgrade) ? 'adaptive' : (o.ratio || '16:9');
@@ -8330,7 +8527,9 @@ function queueThumb(assetId) {
      *  完成后优先取响应里的地址，否则经 /content 端点（带鉴权）下载。
      *  注意：该格式暂不支持首帧注入——跨段连贯由提示词承接。 */
     async function soraVideosFallback(base, prompt, o, s, headers) {
-      const root = base.replace(/\/v1\/video\/generations$/i, '').replace(/\/+$/, '');
+      // base 现在已是标准端点 /v1/videos（旧写法 /v1/video/generations 也兼容），
+      // 归一化到站点根再拼 /v1/videos，避免出现 /v1/videos/v1/videos。
+      const root = base.replace(/\/v1\/video\/generations$/i, '').replace(/\/v1\/videos$/i, '').replace(/\/v1$/i, '').replace(/\/+$/, '');
       const ep = root + '/v1/videos';
       const secs = String(Math.round(Number(o.duration)) || 5);
       const vertical = (o.ratio || '16:9') === '9:16';
@@ -8368,7 +8567,7 @@ function queueThumb(assetId) {
     // 端点路径/鉴权方式/参数格式/轮询语义全部由代码按各家官方 API 适配。
     // ============================================================
     const VIDEO_VENDORS = {
-      openai:    { label: 'OpenAI 兼容格式（通用/中转站）', note: '适配 /v1/video/generations、Seedance content[]、/v1/videos 三段自动降级' },
+      openai:    { label: 'OpenAI 兼容格式（通用/中转站）', note: '标准字段 model/prompt/seconds/size/input_reference 提交到 /v1/videos；被拒时依次降级 TD 契约（X-TD-Contract，多参考图）、Seedance content[]、Sora /v1/videos' },
       seedance:  { label: '火山方舟 · Seedance（豆包视频）', base: 'https://ark.cn-beijing.volces.com/api/v3/contents/generations/tasks', keyPh: 'ARK API Key', note: 'Base URL 填方舟提交端点或 /api/v3 均可；模型 id 如 doubao-seedance-2-0-260128' },
       kling:     { label: '快手可灵 Kling', base: 'https://api.klingai.com', keyPh: 'AK:SK（冒号分隔）', note: 'Key 填 AK:SK，代码自动签 JWT；国际站把 Base URL 改为 api-singapore.klingai.com；时长按官方 5/10s 取整' },
       wan:       { label: '阿里通义万相 Wan（DashScope）', base: 'https://dashscope.aliyuncs.com', note: '异步任务制；国际站把 Base URL 改为 dashscope-intl.aliyuncs.com；图生视频走 img_url' },
@@ -8883,11 +9082,23 @@ function queueThumb(assetId) {
         //  · 媒体走 input.media[]：first_frame（≤1）/ reference_image（≤10），支持 Base64；首帧与参考图同传时
         //    首帧降级为首张参考图（与网关组合限制对齐，衔接说明前置）
         const rawRefs = o.hardFrame ? [] : (o.refs || []).slice(0, 10);
+        // 参考视频：Wan 3.0 官方 media.type=reference_video（最多 5 段），只收公网 URL（无 Base64 入口）
+        const videoUrls = [];
+        for (const v of (o.videoRefs || []).slice(0, 5)) {
+          if (v && v.url && /^https?:\/\//i.test(v.url)) videoUrls.push(v.url);
+          else if (v && v.blob && o.warn) o.warn('Wan 参考视频需要公网 URL：本地视频「' + (v.name || '') + '」未发送');
+        }
+        const videoRefs = wanVideoRefMedia(videoUrls);
+        const hasRefMedia = rawRefs.length > 0 || videoRefs.length > 0;
+        if (frameBlob && videoRefs.length && !rawRefs.length && o.warn) {
+          o.warn('Wan 不支持首帧与参考视频混用：首帧已降级为参考图，保留视频参考');
+        }
         let text = prompt;
-        if (frameBlob && rawRefs.length) text = videoRefNote(o.refNames) + '\n' + prompt;
+        if (frameBlob && hasRefMedia) text = videoRefNote(o.refNames) + '\n' + prompt;
         const media = [];
-        if (frameBlob) media.push({ type: rawRefs.length ? 'reference_image' : 'first_frame', url: await blobToDataUrlScaled(frameBlob) });
+        if (frameBlob) media.push({ type: hasRefMedia ? 'reference_image' : 'first_frame', url: await blobToDataUrlScaled(frameBlob) });
         for (const b of rawRefs) media.push({ type: 'reference_image', url: await blobToDataUrlScaled(b) });
+        media.push(...videoRefs);
         const body = {
           model: s.model || 'wan3.0-video',
           input: { prompt: text, ...(media.length ? { media } : {}) },
@@ -9104,16 +9315,25 @@ function queueThumb(assetId) {
           throw err;
         }
       },
-      // —— MiniMax 海螺：异步 task_id + query 接口 ——
+      // —— MiniMax 海螺：异步 task_id + query 接口；S2V-01 主体参考（1 张）——
       async minimax(prompt, frameBlob, s, o) {
         const base = vendorBase(s.url, VIDEO_VENDORS.minimax.base);
         const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (s.apiKey || '') };
+        const model = s.model || 'MiniMax-Hailuo-02';
+        const caps = videoRefCapsFor('minimax', model);
+        const refs = o.hardFrame ? [] : (o.refs || []);
+        const useSubject = caps.img > 0 && refs.length > 0; // 仅 S2V-01：单主体参考
         const body = {
-          model: s.model || 'MiniMax-Hailuo-02', prompt,
+          model, prompt,
           duration: Math.round(Number(o.duration)) || 6, // 官方为整数（2.3/02 在 768P 下 6 或 10，1080P 仅 6）
           resolution: String(o.resolution || '768P'), // 透传（官方枚举 512P/720P/768P/1080P，按模型×时长受限）
         };
-        if (frameBlob) body.first_frame_image = await blobToDataUrlScaled(frameBlob);
+        if (useSubject) {
+          body.subject_reference = [{ type: 'character', image: [await blobToDataUrlScaled(refs[0])] }];
+          if (frameBlob && o.warn) o.warn('MiniMax S2V-01 主体参考与首帧不可混用：首帧未发送，衔接以主体参考为准');
+        } else if (frameBlob) {
+          body.first_frame_image = await blobToDataUrlScaled(frameBlob);
+        }
         mergeExtra(body, s);
         const r1 = await fetchViaProxy(base + '/v1/video_generation', { headers, body, label: 'MiniMax 提交' });
         if (!r1.ok) throw new Error('MiniMax 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
@@ -9154,7 +9374,20 @@ function queueThumb(assetId) {
         // content[] 组装：H3 规则——首尾帧与参考素材不可混用；参考音频不能独立使用（必须伴随图/视频）
         const refs = o.hardFrame ? [] : (o.refs || []).slice(0, 9);
         const auds = (o.audioRefs || []).slice(0, 3);
-        const refMode = refs.length > 0 || auds.length > 0; // 有参考素材（含音频）→ 全部走参考模式
+        const vids = (o.videoRefs || []).slice(0, 3);
+        const vidUrls = [];
+        for (const b of vids) {
+          let url = b && b.url;
+          if (!url && b && b.blob) {
+            try { url = await blobToDataUrl(b.blob); }
+            catch { if (o.warn) o.warn('参考视频编码失败，已跳过该段（视频参考可能不完整）'); }
+          }
+          if (url) vidUrls.push(url);
+        }
+        const refMode = refs.length > 0 || auds.length > 0 || vids.length > 0; // 有参考素材（含音频/视频）→ 全部走参考模式
+        if (frameBlob && refMode && !refs.length && !auds.length && o.warn) {
+          o.warn('H3 不支持首帧与参考视频混用：首帧已降级为参考图，保留视频参考');
+        }
         const content = [{ type: 'text', text: prompt }];
         if (frameBlob && !refMode) {
           content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(frameBlob) }, role: 'first_frame' });
@@ -9163,6 +9396,7 @@ function queueThumb(assetId) {
           if (frameBlob) content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(frameBlob) }, role: 'reference_image' });
           for (const b of refs.slice(0, refMode && frameBlob ? 8 : 9)) content.push({ type: 'image_url', image_url: { url: await blobToDataUrlScaled(b) }, role: 'reference_image' });
           for (const b of auds) content.push({ type: 'audio_url', audio_url: { url: await blobToDataUrl(b) }, role: 'reference_audio' }); // 音色对齐（原生音画联合）
+          for (const item of minimaxV2VideoRefItems(vidUrls)) content.push(item); // 参考视频（data:video 或公网 URL）
         }
         const body = {
           model: s.model || 'MiniMax-H3',
@@ -9196,18 +9430,40 @@ function queueThumb(assetId) {
         });
         return await downloadVideo(url, {});
       },
-      // —— 生数 Vidu：img2video/text2video，图片 base64 直传 ——
+      // —— 生数 Vidu：img2video/text2video；参考图走官方 reference2video（1-7 图，支持 base64）——
       async vidu(prompt, frameBlob, s, o) {
         const base = vendorBase(s.url, VIDEO_VENDORS.vidu.base);
         const headers = { 'Content-Type': 'application/json', Authorization: 'Token ' + (s.apiKey || '') };
-        const path = frameBlob ? 'img2video' : 'text2video';
-        const body = {
-          model: s.model || 'viduq3-pro', prompt,
-          duration: Math.round(Number(o.duration)) || 5,
-          resolution: String(o.resolution || '720p').toLowerCase(), // 官方枚举 540p/720p/1080p（Q4 另有 2K/4K）
-          ...(frameBlob ? {} : { aspect_ratio: o.ratio || '16:9' }), // aspect_ratio 仅文生视频有（i2v 比例跟随首帧图）
-        };
-        if (frameBlob) body.images = [await blobToDataUrlScaled(frameBlob)]; // images 数组：URL 或 data:base64（首尾帧时传 2 张）
+        const model = s.model || 'viduq3-pro';
+        const caps = videoRefCapsFor('vidu', model);
+        const refs = o.hardFrame ? [] : (o.refs || []);
+        const useRefs = caps.img > 0 && refs.length > 0;
+        let path, body;
+        if (useRefs) {
+          // reference2video：实体参考图优先；首帧降级为第 1 张参考图（官方无首帧参数）
+          const slots = Math.max(0, caps.img - (frameBlob ? 1 : 0));
+          const images = [];
+          if (frameBlob) images.push(await blobToDataUrlScaled(frameBlob));
+          for (const b of refs.slice(0, slots)) images.push(await blobToDataUrlScaled(b));
+          if (frameBlob && o.warn) o.warn('Vidu 参考生视频不含独立首帧参数：首帧已降级为第 1 张参考图，衔接为软约束');
+          path = 'reference2video';
+          body = {
+            model, prompt: frameBlob ? videoRefNote(o.refNames) + '\n' + prompt : prompt,
+            images,
+            duration: Math.round(Number(o.duration)) || 5,
+            resolution: String(o.resolution || '720p').toLowerCase(),
+            aspect_ratio: o.ratio || '16:9',
+          };
+        } else {
+          path = frameBlob ? 'img2video' : 'text2video';
+          body = {
+            model, prompt,
+            duration: Math.round(Number(o.duration)) || 5,
+            resolution: String(o.resolution || '720p').toLowerCase(), // 官方枚举 540p/720p/1080p（Q4 另有 2K/4K）
+            ...(frameBlob ? {} : { aspect_ratio: o.ratio || '16:9' }), // aspect_ratio 仅文生视频有（i2v 比例跟随首帧图）
+          };
+          if (frameBlob) body.images = [await blobToDataUrlScaled(frameBlob)]; // images 数组：URL 或 data:base64（首尾帧时传 2 张）
+        }
         mergeExtra(body, s);
         const r1 = await fetchViaProxy(base + '/ent/v2/' + path, { headers, body, label: 'Vidu 提交' });
         if (!r1.ok) throw new Error('Vidu 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
@@ -9231,14 +9487,49 @@ function queueThumb(assetId) {
         });
         return await downloadVideo(url, {});
       },
-      // —— Runway Gen-4：X-Runway-Version 头，tasks 轮询 ——
+      // —— Runway：默认 Gen-4（只收首帧）；klingO3/hailuo3 官方支持 references / 参考图 ——
       async runway(prompt, frameBlob, s, o) {
         const base = vendorBase(s.url, VIDEO_VENDORS.runway.base);
         const headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (s.apiKey || ''), 'X-Runway-Version': '2024-11-06' };
+        const model = s.model || 'gen4.5';
+        const caps = videoRefCapsFor('runway', model);
+        const refs = o.hardFrame ? [] : (o.refs || []);
+        const useRefs = caps.img > 0 && refs.length > 0;
         const ratio = (o.ratio || '16:9') === '9:16' ? '720:1280' : '1280:720';
         const dur = Math.round(Number(o.duration)) || 5;
-        let ep = '/v1/text_to_video', body = { model: s.model || 'gen4.5', promptText: prompt, ratio, duration: dur };
-        if (frameBlob) { ep = '/v1/image_to_video'; body = { model: s.model || 'gen4_turbo', promptImage: await blobToDataUrlScaled(frameBlob), promptText: prompt, ratio, duration: dur }; }
+        let ep, body;
+        if (useRefs && /^hailuo3/.test(model.toLowerCase())) {
+          // Hailuo 3：promptImage 数组 = 参考图模式（不带 position）；参考图与首尾帧不可混用
+          const imgs = [];
+          if (frameBlob) imgs.push(await blobToDataUrlScaled(frameBlob));
+          for (const b of refs.slice(0, Math.max(0, caps.img - imgs.length))) imgs.push(await blobToDataUrlScaled(b));
+          if (frameBlob && o.warn) o.warn('Runway Hailuo 3 参考图与首帧不可混用：首帧已并入参考图，衔接为软约束');
+          ep = '/v1/image_to_video';
+          body = {
+            model, promptImage: imgs, promptText: prompt,
+            ratio: o.ratio || '16:9', duration: dur,
+          };
+          const auds = (o.audioRefs || []).slice(0, caps.audio);
+          if (auds.length) body.referenceAudio = await Promise.all(auds.map(async (b) => ({ type: 'audio', uri: await blobToDataUrl(b) })));
+        } else if (useRefs) {
+          // Kling O3 / Kling 3 / Kling 4：references 数组（≤7）；promptImage 仍是首帧
+          const first = frameBlob ? await blobToDataUrlScaled(frameBlob) : await blobToDataUrlScaled(refs[0]);
+          const rest = refs.slice(frameBlob ? 0 : 1, caps.img);
+          ep = '/v1/image_to_video';
+          const restUrls = await Promise.all(rest.map((b) => blobToDataUrlScaled(b)));
+          body = {
+            model, promptText: prompt, promptImage: first,
+            ...(restUrls.length ? { references: restUrls } : {}),
+            duration: dur,
+            ratio: /^klingo3/.test(model.toLowerCase())
+              ? (o.ratio === '9:16' ? '2160:3840' : o.ratio === '1:1' ? '2880:2880' : '3840:2160')
+              : ratio,
+          };
+          if (!frameBlob && o.warn) o.warn('Runway 参考图已生效：首张参考图同时用作首帧，动作衔接以参考图为准');
+        } else {
+          ep = '/v1/text_to_video'; body = { model, promptText: prompt, ratio, duration: dur };
+          if (frameBlob) { ep = '/v1/image_to_video'; body = { model: s.model || 'gen4_turbo', promptImage: await blobToDataUrlScaled(frameBlob), promptText: prompt, ratio, duration: dur }; }
+        }
         mergeExtra(body, s);
         const r1 = await fetchViaProxy(base + ep, { headers, body, label: 'Runway 提交' });
         if (!r1.ok) throw new Error('Runway 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
@@ -9260,12 +9551,32 @@ function queueThumb(assetId) {
         const base = vendorBase(s.url, VIDEO_VENDORS.veo.base);
         const model = s.model || 'veo-3.1-generate-preview';
         const ep = base + '/v1beta/models/' + encodeURIComponent(model) + ':predictLongRunning?key=' + encodeURIComponent(s.apiKey || '');
+        const caps = videoRefCapsFor('veo', model);
+        const refs = o.hardFrame ? [] : (o.refs || []);
+        const useRefs = caps.img > 0 && refs.length > 0;
+        const toImage = async (blob) => {
+          const dataUrl = await blobToDataUrlScaled(blob);
+          const m = /^data:([^;]+);base64,(.*)$/.exec(String(dataUrl || ''));
+          return m ? { bytesBase64Encoded: m[2], mimeType: m[1] } : { bytesBase64Encoded: await b64Pure(dataUrl), mimeType: 'image/jpeg' };
+        };
         const inst = { prompt };
-        if (frameBlob) inst.image = { bytesBase64Encoded: await b64Pure(await blobToDataUrlScaled(frameBlob)), mimeType: 'image/png' };
+        // Veo 3.1 官方 referenceImages：最多 3 张 asset 图；与首帧 image 不可混用
+        if (useRefs) {
+          const imgs = [];
+          if (frameBlob) imgs.push(await toImage(frameBlob));
+          const slots = Math.max(0, caps.img - imgs.length);
+          if (frameBlob && refs.length > slots && o.warn) o.warn('Veo 首帧占用了 1 个参考位：最后 ' + (refs.length - slots) + ' 张参考图未发送');
+          for (const b of refs.slice(0, slots)) imgs.push(await toImage(b));
+          if (frameBlob && o.warn) o.warn('Veo 参考图与首帧不可混用：首帧已并入参考图，衔接为软约束');
+          inst.referenceImages = imgs.map((image) => ({ image, referenceType: 'asset' }));
+        } else if (frameBlob) {
+          inst.image = await toImage(frameBlob);
+        }
         // 官方字段（Gemini API SDK）：parameters.{aspectRatio(16:9|9:16), durationSeconds(int), resolution(720p|1080p)}
+        // 引用图模式官方要求 durationSeconds=8
         const body = { instances: [inst], parameters: {
           aspectRatio: (o.ratio || '16:9') === '9:16' ? '9:16' : '16:9',
-          durationSeconds: Math.round(Number(o.duration)) || 5,
+          durationSeconds: useRefs ? 8 : (Math.round(Number(o.duration)) || 5),
           ...(o.resolution ? { resolution: String(o.resolution).toLowerCase() } : {}),
         } };
         mergeExtra(body, s);
@@ -9314,31 +9625,59 @@ function queueThumb(assetId) {
         });
         return await downloadVideo(url, {});
       },
-      // —— PixVerse：API-KEY 头 + Ai-trace-id，base64 图片 ——
+      // —— PixVerse：API-KEY 头 + Ai-trace-id；参考图走官方 fusion（先上传拿 img_id）——
       async pixverse(prompt, frameBlob, s, o) {
         const base = vendorBase(s.url, VIDEO_VENDORS.pixverse.base);
         const headers = { 'Content-Type': 'application/json', 'API-KEY': s.apiKey || '', 'Ai-trace-id': 'dshic-' + Date.now().toString(36) };
-        // 官方端点（Apidog 文档）：文生 /video/text/generate、图生 /video/img/generate（旧 /video/text2video 已弃用）
-        const path = frameBlob ? 'img/generate' : 'text/generate';
-        // 图生视频的图片必须是 img_id（整数）——先用 multipart 上传拿 id（官方不收 base64/URL 字段）
-        let imgId = null;
-        if (frameBlob) {
+        const model = s.model || 'v6';
+        const caps = videoRefCapsFor('pixverse', model);
+        const refs = o.hardFrame ? [] : (o.refs || []);
+        const useRefs = caps.img > 0 && refs.length > 0;
+        // 官方图生/参考图的图片都必须是 img_id（整数）——先 multipart 上传（不收支 base64/URL 字段）
+        const uploadImage = async (blob, label) => {
           const fd = new FormData();
-          fd.append('image', frameBlob, 'frame.png');
+          fd.append('image', blob, 'ref.png');
           const ser = new Response(fd);
-          const up = await fetchViaProxy(base + '/openapi/v2/image/upload', { headers: { 'API-KEY': headers['API-KEY'], 'Ai-trace-id': headers['Ai-trace-id'] }, bodyRaw: arrayBufferToBase64(await ser.arrayBuffer()), bodyContentType: ser.headers.get('content-type'), label: 'PixVerse 上传图片' });
+          const up = await fetchViaProxy(base + '/openapi/v2/image/upload', { headers: { 'API-KEY': headers['API-KEY'], 'Ai-trace-id': headers['Ai-trace-id'] }, bodyRaw: arrayBufferToBase64(await ser.arrayBuffer()), bodyContentType: ser.headers.get('content-type'), label });
           if (!up || !up.ok) throw new Error('PixVerse 上传图片 HTTP ' + (up ? up.status : '无响应') + '：' + (up ? up.text.slice(0, 200) : ''));
           let uj = null; try { uj = JSON.parse(up.text); } catch { throw new Error('PixVerse 上传响应非 JSON'); }
-          imgId = uj && uj.Resp && uj.Resp.img_id;
-          if (!imgId) throw new Error('PixVerse 上传响应中没有 img_id：' + up.text.slice(0, 200));
-        }
-        const body = {
-          model: s.model || 'v6', prompt,
-          duration: Math.round(Number(o.duration)) || 5, // C1/V6: 1-15 任意整数；v5.5/v5.6 仅 5/8/10
-          quality: String(o.resolution || '720p').toLowerCase(), // 官方枚举 360p/540p/720p/1080p
-          ...(frameBlob ? {} : { aspect_ratio: (o.ratio || '16:9') === '9:16' ? '9:16' : '16:9' }), // aspect_ratio 仅文生视频有（i2v 跟随输入图）
+          const id = uj && uj.Resp && uj.Resp.img_id;
+          if (!id && id !== 0) throw new Error('PixVerse 上传响应中没有 img_id：' + up.text.slice(0, 200));
+          return id;
         };
-        if (frameBlob) body.img_id = imgId;
+        let path, body;
+        if (useRefs) {
+          // fusion/generate：image_references（实体参考图）；无独立首帧参数，首帧降级为第 1 张参考图
+          const imgs = [];
+          if (frameBlob) imgs.push(frameBlob);
+          const slots = Math.max(0, caps.img - imgs.length);
+          if (frameBlob && refs.length > slots && o.warn) o.warn('PixVerse 首帧占用了 1 个参考位：最后 ' + (refs.length - slots) + ' 张参考图未发送');
+          for (const b of refs.slice(0, slots)) imgs.push(b);
+          if (frameBlob && o.warn) o.warn('PixVerse 参考生视频不含独立首帧参数：首帧已降级为第 1 张参考图，衔接为软约束');
+          const imageRefs = [];
+          for (let i = 0; i < imgs.length; i++) {
+            const id = await uploadImage(imgs[i], 'PixVerse 上传参考图 ' + (i + 1));
+            imageRefs.push({ type: 'subject', img_id: id, ref_name: 'ref' + (i + 1) });
+          }
+          path = 'fusion/generate';
+          body = {
+            model, prompt: frameBlob ? videoRefNote(o.refNames) + '\n' + prompt : prompt,
+            image_references: imageRefs,
+            duration: Math.round(Number(o.duration)) || 5,
+            quality: String(o.resolution || '720p').toLowerCase(),
+            aspect_ratio: o.ratio || '16:9',
+          };
+        } else {
+          path = frameBlob ? 'img/generate' : 'text/generate';
+          const imgId = frameBlob ? await uploadImage(frameBlob, 'PixVerse 上传图片') : null;
+          body = {
+            model, prompt,
+            duration: Math.round(Number(o.duration)) || 5, // C1/V6: 1-15 任意整数；v5.5/v5.6 仅 5/8/10
+            quality: String(o.resolution || '720p').toLowerCase(), // 官方枚举 360p/540p/720p/1080p
+            ...(frameBlob ? {} : { aspect_ratio: (o.ratio || '16:9') === '9:16' ? '9:16' : '16:9' }), // aspect_ratio 仅文生视频有（i2v 跟随输入图）
+          };
+          if (frameBlob) body.img_id = imgId;
+        }
         mergeExtra(body, s);
         const r1 = await fetchViaProxy(base + '/openapi/v2/video/' + path, { headers, body, label: 'PixVerse 提交' });
         if (!r1.ok) throw new Error('PixVerse 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
@@ -9393,19 +9732,41 @@ function queueThumb(assetId) {
     /** 各视频厂商的参考素材上限（与各 runner 内部的截断口径一致）：
      *  超出上限会被截断——必须显式告警（o.warn → 节点 genWarn），绝不静默丢素材。 */
     const VIDEO_REF_CAPS = {
-      wan: { img: 10 },
+      wan: { img: 10, video: 5 },
       // 三宝：按最保守通用模型（hailuo/SD2.0 系 9 图 3 音频；wan/kling 系 10 图、SD2.5 系 30 图，见厂商 note）
-      sanbao: { img: 9, audio: 3 },
-      minimaxv2: { img: 9, audio: 3 },
+      sanbao: { img: 9, audio: 3, video: 0 },
+      minimaxv2: { img: 9, audio: 3, video: 3 },
       // 6789：seedance2.5 系 30 图、其余 9 图（api6789ImageCap 按模型取精确值，此处按保守 9 告警）
-      api6789: { img: 9 },
-      openai: { img: 8 },
-      seedance: { img: 8 },
+      api6789: { img: 9, video: 0 },
+      openai: { img: 8, audio: 3, video: 0 },
+      seedance: { img: 8, audio: 3, video: 3 },
+      // 模型级差异走 videoRefCapsFor：这里给厂商标称上限，实际以模型为准
+      vidu: { img: 7, video: 0 },       // viduq3/viduq2-pro reference2video 1-7 图
+      runway: { img: 0, audio: 0, video: 0 }, // klingO3/hailuo3 由 helper 放开
+      veo: { img: 3, video: 0 },        // 仅 Veo 3.1，由 helper 把关
+      pixverse: { img: 7, video: 0 },   // fusion image_references：v4.5/v5 ≤3，v5.5+ ≤7
+      minimax: { img: 0, video: 0 },    // S2V-01 主体参考 1 张，由 helper 放开
       // img:0 = 该厂商的协议**没有任何实体参考图入口**（已核对各自 runner：只收首帧/提示词）——
       // 曾误标 img:1：恰 1 张时静默弃用不告警，≥2 张时告警"用前 1 张"实际 0 张，全部误导
-      kling: { img: 0 }, vidu: { img: 0 }, runway: { img: 0 }, veo: { img: 0 },
-      luma: { img: 0 }, pixverse: { img: 0 }, minimax: { img: 0 }, stability: { img: 0 },
+      kling: { img: 0, video: 0 }, luma: { img: 0, video: 0 }, stability: { img: 0 },
     };
+    /** 模型级参考能力（Runway / Veo / Vidu / PixVerse / MiniMax V1 同一厂商差异很大）：
+     *  提交告警、runner 截断与回归测试必须共用这一份事实，避免"告警说支持、实际没发"。 */
+    function videoRefCapsFor(vendor, model) {
+      const base = VIDEO_REF_CAPS[vendor] || { img: 8 };
+      const caps = { img: base.img || 0, audio: base.audio || 0, video: base.video || 0 };
+      const m = String(model || '').toLowerCase();
+      if (vendor === 'veo') caps.img = /veo-?3\.1/.test(m) ? 3 : 0;
+      if (vendor === 'vidu') caps.img = /^(viduq3|viduq3-mix|viduq3-turbo|viduq3-ad|viduq3-drama|viduq2-pro|viduq2|viduq1|vidu2\.0)$/.test(m) ? 7 : 0;
+      if (vendor === 'runway') {
+        if (/^klingo3/.test(m)) caps.img = 7;
+        else if (/^hailuo3/.test(m)) { caps.img = 9; caps.audio = 3; }
+        else caps.img = 0;
+      }
+      if (vendor === 'pixverse') caps.img = /^v?4\.5|^v?5(\.0)?$/.test(m) ? 3 : 7;
+      if (vendor === 'minimax') caps.img = /^s2v/.test(m) ? 1 : 0;
+      return caps;
+    }
     async function apiVideo(prompt, frameBlob, s, opts) {
       const o = opts || {};
       // 节点级扩展参数（手动参数框）与供应商扩展参数合并（节点优先），各 runner 的 mergeExtra 自动生效
@@ -9426,7 +9787,7 @@ function queueThumb(assetId) {
       // 参考素材上限检查：超出即告警（截断发生在各 runner 内，这里先把事实说清楚）。
       // 未知厂商兜底 8 = IC-03 降级后的 OpenAI 兼容链实际发送上限。
       if (o.warn) {
-        const caps = VIDEO_REF_CAPS[vendor] || { img: 8 };
+        const caps = videoRefCapsFor(vendor, s.model);
         const refCount = o.hardFrame ? 0 : (Array.isArray(o.refs) ? o.refs.length : 0);
         if (refCount > (caps.img || 0)) {
           o.warn(caps.img
@@ -9434,30 +9795,41 @@ function queueThumb(assetId) {
             : ('该厂商不支持实体参考图，本次将忽略 ' + refCount + ' 张参考图（仅保留首帧与提示词；角色/场景一致性请改用支持参考图的厂商）'));
         }
         const audCount = Array.isArray(o.audioRefs) ? o.audioRefs.length : 0;
-        if (audCount > (caps.audio || 0)) o.warn('参考音频 ' + audCount + ' 条超过该厂商上限 ' + (caps.audio || 0) + ' 条，本次只使用前 ' + (caps.audio || 0) + ' 条');
+        if (audCount > (caps.audio || 0)) {
+          if (caps.audio) o.warn('参考音频 ' + audCount + ' 条超过该厂商上限 ' + caps.audio + ' 条，本次只使用前 ' + caps.audio + ' 条');
+          else o.warn('当前厂商/模型不支持参考音频，本次将忽略 ' + audCount + ' 条');
+        }
+        const vidCount = Array.isArray(o.videoRefs) ? o.videoRefs.length : 0;
+        if (vidCount > (caps.video || 0)) {
+          if (caps.video) o.warn('参考视频 ' + vidCount + ' 段超过该厂商上限 ' + caps.video + ' 段，本次只使用前 ' + caps.video + ' 段');
+          else o.warn('当前厂商/协议不支持参考视频，本次将忽略 ' + vidCount + ' 段');
+        }
       }
       if (vendor !== 'openai' && vendor !== 'seedance') {
         const run = VIDEO_VENDOR_RUNNERS[vendor];
         if (!run) {
           // IC-03：识别到的厂商没有官方适配器 → 不再硬失败（历史：`暂未适配的视频厂商格式：X` 直接炸），
           // 降级走下方 OpenAI 兼容通用链，并把降级事实放节点上（绝不静默换协议）。
-          if (o.warn) o.warn('未识别到「' + vendor + '」的官方适配器，本次按 OpenAI 兼容格式发送（/v1/video/generations，失败自动降级 Seedance content[] / Sora /videos）——若该厂商协议不同，请在供应商设置里显式选择厂商');
+          if (o.warn) o.warn('未识别到「' + vendor + '」的官方适配器，本次按标准 OpenAI 视频格式发送（/v1/videos，失败自动降级 TD 契约 / Seedance content[] / Sora /videos）——若该厂商协议不同，请在供应商设置里显式选择厂商');
           vendorDowngraded = true; // 源码级契约锚点（test-vendor-detect 断言）：降级必须留痕
         } else {
           return await run(prompt, frameBlob, s, o);
         }
       }
-      // OpenAI 风格视频接口（JUAI 等：/v1/video/generations）优先识别——
+      // 标准 OpenAI 视频接口（/v1/videos）优先识别——
       // 即使误把协议设成 seedance 也不走火山官方协议（两者状态/结果字段不同）
       if (vendor === 'seedance' && ((s.protocol === 'seedance' || (s.url || '').includes('contents/generations/tasks')) && !(s.url || '').includes('/video/generations'))) {
         return await seedanceVideo(prompt, frameBlob, o.hardFrame ? [] : (o.refs || []), s, o);
       }
       if (!s.url) throw new Error('未配置视频 API');
-      // URL 归一化：裸域 → /v1/video/generations；/v1 → /video/generations；完整端点原样使用
-      let base = s.url.replace(/\/+$/, '').replace(/\/video\/generations$/, '');
-      if (!base.replace(/^https?:\/\//i, '').includes('/')) base = base + '/v1';
-      else if (/\/v1$/.test(base)) base = base + '/video/generations';
-      const isOpenaiVideo = /\/video\/generations$/.test(base);
+      // URL 归一化（标准 OpenAI 视频接口）：裸域 → /v1/videos；/v1 → /v1/videos；
+      // 旧写法 …/video/generations 自动纠正为 …/videos；已是 /videos 端点原样使用。
+      // base 同时是任务查询前缀：查询 GET {base}/{id}、取件 GET {base}/{id}/content。
+      let base = s.url.replace(/\/+$/, '').replace(/\/video\/generations$/, '/videos');
+      if (!base.replace(/^https?:\/\//i, '').includes('/')) base = base + '/v1/videos';
+      else if (/\/v1$/.test(base)) base = base + '/videos';
+      const isOpenaiVideo = /\/videos$/.test(base);
+      const apiRoot = base.replace(/\/v1\/videos$/i, '');
       // moyu 类中转站：OpenAI 风格但图片字段用 input_reference / images:string[]（dataURL 直接放），
       // 不收 [{url,role}] 对象数组；resolution 用大写枚举；无 generate_audio/output_format 参数。
             const headers = { 'Content-Type': 'application/json', ...(s.apiKey ? { Authorization: 'Bearer ' + s.apiKey } : {}) };
@@ -9465,22 +9837,25 @@ function queueThumb(assetId) {
       const vRefs = o.hardFrame ? [] : (o.refs || []).slice(0, 8);
       const downgrade = Boolean(frameBlob && vRefs.length);
       if (downgrade) prompt = videoRefNote(o.refNames) + '\n' + prompt; // 前置硬约束
+      // ===== 标准 OpenAI 视频字段：model / prompt / seconds / size / input_reference =====
+      // 官方文档方式一（OpenAI 兼容，不带 X-TD-Contract）：POST /v1/videos
+      //   { model, prompt, seconds: "2", size: "1280x720", input_reference }
+      // size 只能取 1280x720 / 1920x1080 / 720x1280 / 1080x1920 / 640x480 / 480x640。
+      const secs = Math.max(2, Math.min(30, Math.round(Number(o.duration) || 5)));
+      const size = openaiVideoSize(o.resolution, o.ratio);
+      // 参考素材顺序：衔接尾帧优先，其次首帧/参考图。标准字段只承载单张 input_reference；
+      // 多图（全能参考）在标准字段里没有对应位 → 由下方 TD 契约补发承载。
+      const mediaList = (frameBlob ? [frameBlob] : []).concat(vRefs);
       const body = {
         ...(s.model ? { model: s.model } : {}),
         prompt,
-        duration: Number(o.duration) || 5,
-        // 分辨率一律小写（Seedance 系为 '720p'/'1080p'；'720P' 会被部分网关判为不支持）
-        resolution: (o.resolution || '720p').toLowerCase(),
-        ratio: o.ratio || '16:9',
+        seconds: String(secs),
+        size,
       };
-      // 首帧图生视频：构图以首帧为准——Seedance 系要求首帧模式必须 ratio=adaptive（仅纯首帧模式）
-      if (frameBlob && !downgrade) {
-        body.ratio = 'adaptive';
-        try { body.image = await blobToDataUrlScaled(frameBlob); } catch { /* 忽略首帧编码失败 */ }
-      } else if (vRefs.length) {
-        const imgs = downgrade ? [frameBlob].concat(vRefs) : vRefs;
-        body.images = await Promise.all(imgs.map(async (b) => ({ url: await blobToDataUrlScaled(b), role: 'reference_image' })));
+      if (mediaList.length) {
+        try { body.input_reference = await blobToDataUrlScaled(mediaList[0]); } catch { /* 忽略素材编码失败 */ }
       }
+      let tdMode = false;
       // 可选参数：勾选才发送 generate_audio；output_format 留空不发送
       if (s.generateAudio === true) body.generate_audio = true;
       if (String(s.outputFormat || '').trim()) body.output_format = String(s.outputFormat).trim();
@@ -9497,6 +9872,16 @@ function queueThumb(assetId) {
       } catch (e) { throw new Error('视频 API 扩展参数配置有误：' + ((e && e.message) || e)); }
       const res0 = await fetchViaProxy(base, { headers, body, timeoutMs: Number(s.timeoutMs) > 0 ? Number(s.timeoutMs) : 120000, label: '视频 API' });
       let res = res0;
+      // 兜底①：标准字段被拒（多参考图 / 480P 等 size 白名单外组合）→ 同一 POST /v1/videos
+      // 改用 TD 公共协议（X-TD-Contract: td.video.v1，duration/ratio/resolution + input.media[]），
+      // 该协议支持 reference_image 多图与 480p。仅在标准请求失败后补发，不改变标准路径。
+      if (!res.ok && mediaList.length) {
+        try {
+          const tdBody = await buildTdVideoBody({ model: s.model || '', prompt, seconds: secs, resolution: o.resolution, ratio: o.ratio, media: mediaList, generateAudio: s.generateAudio, outputFormat: s.outputFormat });
+          const rTd = await fetchViaProxy(base, { headers: { ...headers, 'X-TD-Contract': 'td.video.v1' }, body: tdBody, timeoutMs: Number(s.timeoutMs) > 0 ? Number(s.timeoutMs) : 120000, label: '视频 API（TD 契约）' });
+          if (rTd.ok) { res = rTd; tdMode = true; }
+        } catch { /* TD 补发失败不掩盖原始错误 */ }
+      }
       // 通用兜底：不新增厂商。首帧/image/images 对象被中转站内部图片代理拒绝时，
       // 只把参考素材改成文档支持的简单字段再试一次：首帧→input_reference，
       // 参考图→images 字符串数组（带音频时→media[]）。
@@ -9557,18 +9942,43 @@ function queueThumb(assetId) {
         await sleep(3000);
         if (genAborted()) throw new Error(T('stoppedNote'));
         let r2 = null;
-        try { r2 = await fetchViaProxy(base + '/' + taskId, { method: 'GET', headers, timeoutMs: 60000, label: '查询视频任务' }); } catch { /* 网络抖动重试 */ }
+        const pollUrl = tdMode ? (apiRoot + '/v1/tasks/' + taskId) : (base + '/' + taskId);
+        const pollHeaders = tdMode ? { ...headers, 'X-TD-Contract': 'td.video.v1' } : headers;
+        try { r2 = await fetchViaProxy(pollUrl, { method: 'GET', headers: pollHeaders, timeoutMs: 60000, label: '查询视频任务' }); } catch { /* 网络抖动重试 */ }
         if (!r2 || !r2.ok) continue; // 查询层失败 ≠ 任务失败，只等生成任务自身的终态
         let st = null;
         try { st = JSON.parse(r2.text); } catch { /* 忽略 */ }
-        const u = extractVideoUrl(st);
+        let u = extractVideoUrl(st);
+        if (!u && tdMode) {
+          // TD 契约：产物在 artifacts[].content_url（旧任务 legacy_content_url）
+          if (Array.isArray(st.artifacts)) {
+            const hit = st.artifacts.find((x) => x && (x.content_url || x.legacy_content_url));
+            if (hit) u = hit.content_url || hit.legacy_content_url;
+          }
+          if (!u && st.content) u = st.content.video_url || st.content.url || null;
+        }
         if (u) return await downloadVideo(u, dlHeaders(u), headers);
         // 失败判定必须看状态字段，不能拿整串 JSON 做子串匹配：
         // 很多网关在 processing 阶段返回 {"status":"processing","error":null}，子串匹配会误判失败
         const failed = taskFailureOf(st);
         if (failed) throw new Error('视频任务失败：' + failed);
         // 已完成却没有可提取的地址：明确报错并附响应原文，绝不无限轮询
-        if (taskDoneOf(st)) throw new Error('任务已完成但响应中没有视频地址：' + JSON.stringify(st).slice(0, 300));
+        if (taskDoneOf(st)) {
+          if (tdMode) {
+            try {
+              const ra = await fetchViaProxy(apiRoot + '/v1/tasks/' + taskId + '/artifacts', { headers: { ...headers, 'X-TD-Contract': 'td.video.v1' }, timeoutMs: 60000, label: '取视频产物' });
+              if (ra.ok) {
+                const ja = JSON.parse(ra.text);
+                const arr = Array.isArray(ja) ? ja : ((ja && ja.artifacts) || (ja && ja.data && ja.data.artifacts) || []);
+                const hit = arr.find((x) => x && (x.content_url || x.legacy_content_url));
+                if (hit) return await downloadVideo(hit.content_url || hit.legacy_content_url, {}, headers);
+              }
+            } catch { /* 落到下方明确报错 */ }
+            throw new Error('任务已完成但响应中没有视频地址：' + JSON.stringify(st).slice(0, 300));
+          }
+          // 标准 OpenAI：任务 completed 后从 /videos/{id}/content 取件（可能 302 到签名直链）
+          return await downloadVideo(base + '/' + taskId + '/content', {}, headers);
+        }
       }
       throw new Error('视频生成超过 2 小时未返回（任务 id 已保存在节点上，可凭 id 回查结果）');
     }
@@ -9655,12 +10065,12 @@ function queueThumb(assetId) {
       let t = 0;
       for (const s of shots) {
         const d = Number(s.duration) || 0;
-        const lines = (s.dialogue || []).filter((l) => String(l.role || '').trim().toLowerCase() === rl);
+        const lines = dlgList(s).filter((l) => String(l.role || '').trim().toLowerCase() === rl);
         if (lines.length) windows.push({ title: s.title, from: t, to: t + d, lines });
         t += d;
       }
       if (!windows.length) {
-        const roles = [...new Set((shots || []).flatMap((s) => (s.dialogue || []).map((l) => String(l.role || '').trim()).filter(Boolean)))];
+        const roles = [...new Set((shots || []).flatMap((s) => dlgList(s).map((l) => String(l.role || '').trim()).filter(Boolean)))];
         throw new Error(T('voiceRoleNotFound').replace('{roles}', roles.join('、') || '—'));
       }
       const ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -11387,6 +11797,10 @@ function queueThumb(assetId) {
       // 三态覆盖 data.combatMode（auto/on/off，默认 auto）；on/off 用户显式覆盖优先于检测。
       const combatMode = String((opts && opts.combatMode) || 'auto').toLowerCase();
       const combat = detectCombatScene(scriptText, { mode: combatMode });
+      // 按场移动检测（同口径：真实有轻功/墙跑/追逐才注入，绝不按题材整表灌）。
+      // movementMode on/off 用户显式覆盖优先于检测；默认 auto。
+      const movementMode = String((opts && opts.movementMode) || 'auto').toLowerCase();
+      const movement = detectMovementScene(scriptText, { mode: movementMode });
       // 分镜总时长（issue：下拉硬约束）：targetDuration > 0 = 用户手动设定的**本分镜节点总时长**，
       // 严格 =X 秒——不论切 5 镜还是 50 镜，所有镜头 duration 之和必须等于 X；技能只管按节奏谱系
       // 把 X 分配到各镜（快冲突 0.3-0.8s / 对白 2-4s / 情绪长镜 ≥5s），装不下压每镜时长而非删戏。
@@ -11409,17 +11823,17 @@ function queueThumb(assetId) {
       const FX_RULES = !fxOn ? [] : (zh ? [
         '- **【特效演绎·动作承担者】动作的承担者由画面内容决定：角色身体、特效、光影、环境物皆可。特效主导镜的标准写法 = 本体静止 + 一道特效运动（例：人物立于桥头不动，一道兽形暗影贴地掠过画面；真气自掌心汇聚击出）。visual 写明本体状态（静止/仅衣袂微动），motion 写特效的运动轨迹与速度——"人物本体没动，一道特效动了"是完全合法的镜头；',
         '- **【特效镜节拍·覆盖】vfx/motion 写明"本体静止、特效运动"的镜头，timeBeats 改为**画面状态节拍**：按时间写可见的画面状态推进（例：["0s 桥面空景，第九灯稳定","1s 灯闪过曝一帧","1.5s 兽形暗影已横在桥面，静止"]），拍数 1–3 由内容定，**不受"必须三拍"限制**；身体动作镜仍按"起势→发力→落点"三拍执行；',
-        '- **【vfx 必填·奇幻词表】每镜 vfx 至少 1 项，按需取用——氛围/环境：光尘浮游、雾气漫卷、热浪扭曲、落叶逆卷；发光体：器物幽光、符文亮起、眼瞳竖光；能量：真气/灵气光晕环绕、流光尾迹、粒子凝聚成形、光束击发、冲击波荡开、地面龟裂尘浪、草木伏倒；变化：灯闪过曝一帧、黑场跳变、影化实（影子立起成实体）、实化影（实体缩回影子）、凭空在场（切前不在切后在）、瞬移残影；异兽：剪影飞掠、局部呈现（角/爪/眼/尾）、尺度参照物（桶/门框/马对照）；',
+        '- **【vfx 必填·奇幻词表】动作/异能/奇观镜的 vfx 至少 1 项；纯对话/文戏可留空，不要为了凑数加无关光效。按需取用——氛围/环境：光尘浮游、雾气漫卷、热浪扭曲、落叶逆卷；发光体：器物幽光、符文亮起、眼瞳竖光；能量：真气/灵气光晕环绕、流光尾迹、粒子凝聚成形、光束击发、冲击波荡开、地面龟裂尘浪、草木伏倒；变化：灯闪过曝一帧、黑场跳变、影化实（影子立起成实体）、实化影（实体缩回影子）、凭空在场（切前不在切后在）、瞬移残影；异兽：剪影飞掠、局部呈现（角/爪/眼/尾）、尺度参照物（桶/门框/马对照）；',
         '- **【角色特效签名·硬性】每个动用特效的角色/异兽，设定集 desc 必须带「特效签名：颜色 + 形态母题 + 粒子质地」（例：特效签名：青色流云纹真气，龙形招式，细雾粒子）；缺失时先用 canvas_update_bible 补设定集再写分镜；本镜 vfx 涉及该角色时**必须逐字带出签名**——不同角色的光效颜色/形态必须可区分，跨镜头绝不漂色；',
-        '- **【速度铁律·硬性】模型演不出"快"：瞬时事件（一闪而过/瞬移/现身/消失）绝不在本镜内演出过程，一律写成切点两侧的状态差；速度感只允许三种来源：①硬切跳变 ②静止主体+光效突变 ③甩镜+运动模糊。禁止写"高速掠过/瞬间冲过去"让主体在镜内位移——改成三镜：空景 → 灯闪 → 已在场；',
+        '- **【速度铁律·硬性】模型演不出"快"：瞬时事件（一闪而过/瞬移/现身/消失）绝不在本镜内演出过程，一律写成切点两侧的状态差；速度感只允许三种来源：①硬切跳变 ②静止主体+光效突变 ③甩镜+运动模糊。禁止写"高速掠过/瞬间冲过去"让主体在镜内位移——改成三镜：空景 → 灯闪 → 已在场。**但连续位移（轻功/飞行/攀爬/墙跑）必须镜内完成**：它是可见的轨迹，不是瞬时事件；用 2–3 个接触点节拍 + 镜头跟随表现速度，不得拆成逐阶/逐点切变；',
         '- **【state_jump·同机位状态跳变】seg 可用 `state_jump`：切前不在/切后在（灯闪现身、影子凭空在场、影化实）。机位与上一镜完全一致且静止，不写 tail（尾态就是"静止完整在场"）。「假换场」禁令不适用于 state_jump——假换场指既无状态变化又无叙事目的的乱跳；',
         '- **【关键帧建议】具象化招式/变身镜（龙形光效、法相、影化实）的 vfx 要写成**可直接出设定图的画面**（构图+形态+颜色+粒子）；这类镜铺开生成时优先"先出关键帧设定图 → 图生视频（hard 首帧）"；',
       ] : [
         '- **[FX-DRIVEN - ACTION BEARER] what carries the motion is decided by the picture: the character body, an effect, light or the environment are all valid. The standard FX-led shot = still body + one moving effect (e.g. the character stands still on the bridge while a beast-shaped shadow skims past; qi condenses from a palm and strikes). visual states the body state (still / only clothes stirring), motion describes the effect trajectory and speed - "body unmoved, an effect moves" is a fully legal shot;',
         '- **[FX BEATS - OVERRIDE] for shots whose vfx/motion say "body still, effect moves", timeBeats become PICTURE-STATE beats: visible state progression over time (e.g. ["0s empty bridge, ninth lantern steady","1s lantern flash overexposes one frame","1.5s the beast shadow is already lying across the deck, static"]), 1-3 beats as content dictates, exempt from the mandatory three-beat rule; body-action shots still use wind-up -> drive -> settle;',
-        '- **[VFX REQUIRED - FANTASY LEXICON] at least 1 vfx per shot: ambience - drifting light dust, rolling mist, heat-haze shimmer, leaves sucked upward; glow - faint object luminescence, runes igniting, vertical slit pupils; energy - qi halo orbiting the body, light-trail, particles condensing into form, beam strike, shockwave ripple, cracked ground and dust wave, flattened grass; transformations - one-frame lantern flash, black-frame jump, shadow-to-solid (a shadow rises into a body), solid-to-shadow, already-present (absent before the cut, present after), teleport afterimage; beasts - silhouette streak, partial reveal (horn/claw/eye/tail), scale reference (bucket/door frame/horse);',
+        '- **[VFX REQUIRED - FANTASY LEXICON] action/ability/spectacle shots need at least 1 vfx; pure dialogue scenes may leave it empty - never add unrelated glow just to fill the field. Use as needed: ambience - drifting light dust, rolling mist, heat-haze shimmer, leaves sucked upward; glow - faint object luminescence, runes igniting, vertical slit pupils; energy - qi halo orbiting the body, light-trail, particles condensing into form, beam strike, shockwave ripple, cracked ground and dust wave, flattened grass; transformations - one-frame lantern flash, black-frame jump, shadow-to-solid (a shadow rises into a body), solid-to-shadow, already-present (absent before the cut, present after), teleport afterimage; beasts - silhouette streak, partial reveal (horn/claw/eye/tail), scale reference (bucket/door frame/horse);',
         '- **[CHARACTER FX SIGNATURE - HARD] every character/beast that uses effects must carry in its bible desc "特效签名：colour + motif + particle texture" (e.g. 特效签名：青色流云纹真气，龙形招式，细雾粒子); if missing, update the bible first; whenever a shot involves that character, its vfx must quote the signature VERBATIM - colours/motifs must stay distinguishable between characters and never drift across shots;',
-        '- **[SPEED IRON LAW - HARD] video models cannot act "fast": instantaneous events (a flash-past / teleport / appearance / vanishing) must NEVER be performed inside a shot; write them as state differences across a cut. Speed may come only from: (1) a hard-cut jump, (2) a still subject plus a sudden light change, (3) a whip pan with motion blur. Never write "streaks past at high speed" expecting the subject to move within the shot - use three shots: empty frame -> flash -> already there;',
+        '- **[SPEED IRON LAW - HARD] video models cannot act "fast": instantaneous events (a flash-past / teleport / appearance / vanishing) must NEVER be performed inside a shot; write them as state differences across a cut. Speed may come only from: (1) a hard-cut jump, (2) a still subject plus a sudden light change, (3) a whip pan with motion blur. Never write "streaks past at high speed" expecting the subject to move within the shot - use three shots: empty frame -> flash -> already there. **But continuous traversal (qinggong/flight/climb/wall-run) must happen inside the shot**: it is a visible trajectory, not an instantaneous event; use 2-3 contact-point beats plus camera follow to sell speed - never cut it into per-step/per-contact jumps;',
         '- **[STATE_JUMP] `state_jump` segment type: absent before the cut / present after (lantern-flash reveal, a shadow already there, shadow-to-solid). Framing identical to the previous shot and locked; no tail (the tail state IS "fully present, static"). The fake-scene-change ban does not apply to state_jump - a fake scene change is a jump with no state change and no narrative purpose;',
         '- **[KEYFRAME TIP] for materialized-technique / transformation shots (dragon-shaped light, dharma form, shadow-to-solid) write vfx as a picture that could be generated directly as a keyframe still (composition + form + colour + particles); when expanding, prefer keyframe-then-video (hard first frame) for these shots;',
       ]);
@@ -11433,7 +11847,7 @@ function queueThumb(assetId) {
             '- motion 是本镜动作与运镜（主体动作节拍、机位运动方向与速度、情绪节奏，50 字内）；与 visual 不重复；动作的承担者由画面内容决定——角色身体、特效、光影、环境物皆可（特效演绎项目见下方扩展条款）；',
             '- **【动作层次·硬性】timeBeats 是本镜的三个时间节拍（数组，按时间顺序）**：把"一个动作"拆成 **起势 → 发力 → 落点** 三拍，每拍写**可见的**身体/道具状态，如 ["0s 右手抬到一半、指节收紧","1.2s 手继续抬到胸口、肩线前压","3s 停在信封贴住心口、雨珠从指缝滑落"]。**只写一个节拍 = 模型只会演一个姿势（用户实测：动作极简、只会平移）**；凡 ≥2s 的镜头必须写满 3 拍，≤1s 的快切镜可以只写 1 拍。**每一拍都必须能拍出来，不写"他感到/他意识到"**；',
             '- **camera 是本镜的机位/焦段/运镜三件套**（不是只写"推近/平移"）：写成「景别 + 焦段光圈 + 运镜起点→终点」，如「中近景 50mm f/2.0，从腰高缓推至面部，匀速、到面部前 0.2 秒减速停住」。**禁止只写"推近/拉远/平移"这类空模板**（那是用户看到的"只会平移"的直接来源）；**一镜只能有一个主运镜**，要两个就拆镜；',
-            '- **vfx 是本镜必须可见的特效/细节**（不写就没有，模型不会自己加）：按题材点名 1–3 项——雨丝斜打 / 尘粒在光柱中浮动 / 雪片近大远小 / 逆光镜头光斑 / 路灯钠黄溢光 / 闪电瞬时照亮 / 衣角被风掀起 / 水面涟漪扩散 / 纸张翻飞 / 轻微手持晃动 / 运动模糊拖影 / 烟雾弥漫 / 蒸汽升腾。写**可呈现的画面现象**，不写"画面很唯美"这类空话；**每场至少 3 镜要有 vfx**；',
+            '- **vfx 是本镜必须可见的特效/细节**（不写就没有，模型不会自己加）：按题材点名 1–3 项——雨丝斜打 / 尘粒在光柱中浮动 / 雪片近大远小 / 逆光镜头光斑 / 路灯钠黄溢光 / 闪电瞬时照亮 / 衣角被风掀起 / 水面涟漪扩散 / 纸张翻飞 / 轻微手持晃动 / 运动模糊拖影 / 烟雾弥漫 / 蒸汽升腾。写**可呈现的画面现象**，不写"画面很唯美"这类空话；**动作/异能/奇观场至少 3 镜要有 vfx；纯对话场可留空**；',
             '- **【色调·逐镜显式】把本镜色调写进 visual（主色/色温/明暗对比，按影调色彩命题取值，如「钠黄主光、青绿补色、高对比」）——色调是逐镜的画面事实，不得只写"电影感/有质感"这类空话**；',
             '- characters/scene/props 使用剧本与设定集中的名称（不带 @），便于匹配资产；无道具给空数组；',
             '- **dialogue 是本镜的角色台词**：把剧本中落在这一镜的对白逐行搬进来（{"role":"角色名","line":"台词原文"}），台词必须**逐字来自剧本**、不新写不改写；本镜无台词给空数组；一镜尽量只放一个角色的台词（单说话人镜头利于声音参考提取）；',
@@ -11448,16 +11862,16 @@ function queueThumb(assetId) {
             '- **按情绪选景别**：孤独/绝望/宏大危机=远景；对峙/动作/关系建立=全景；对话/试探/信息交换=中景；震惊/怀疑/内心动摇=近景；崩溃/嘶吼/情绪爆发=特写；关键细节/道具揭示=大特写——冲突用全景、揭秘转近景、爆发给特写、反转可拉远，景别变化本身在讲情绪；',
             '- **快切镜头（<1.5s）的 visual/motion 要极短**（一个动作、一句画内信息），信息量大的镜头才配长时长——时长与内容量必须匹配；',
             '- 只输出 JSON，不要输出任何其他内容。',
-          ].concat(FX_RULES, combat.hit ? [combatContractAddendum(zh)] : [], contOn ? [
+          ].concat(FX_RULES, combat.hit ? [combatContractAddendum(zh)] : [], movement.hit ? [movementContractAddendum(zh)] : [], contOn ? [
             '',
             '**【分镜衔接·硬性】成片是分段生成的，每段模型看不到上一段画面——衔接只能靠写在分镜里的"接点"。除末镜外，每镜都必须写 tail 与 cam：**',
             '- **tail（接点尾态）**：本镜**最后一刻**的状态，一行写清——人物姿势停在哪个动作的中途、朝向、视线落点、手持物位置、位置关系（如「右手抬到胸口一半，视线仍锁在 @陈拾@ 脸上，@糯糯@ 停在他左后方半步」「已侧身转到 3/4 面，还没完全转身面对对方」）。**必须是"动作进行中"的状态，不能写成"已经完成/站定/看向"**——切点停在静止定格，下一镜就没有动作可接，接缝必然暴露；',
             '- **cam（运镜延续）**：本镜运镜的方向与速度，写成下一镜可以直接"接着走"的形式（如「右移横移，匀速，未停」「缓推向面部，接近停住」）；末镜写「收束静止」；**全片避免相邻镜反向运镜**（上一镜右移、下一镜突然左移 = 观众立刻感觉跳），需要反向时把切点设计成遮挡/过肩/特写插入；',
             '- **start（仅第 1 镜或 seg 非续帧的镜头需要）**：本镜起始状态；续帧镜头不写 start（它会自动承接上一镜 tail）；',
             '- **seg（段落类型）**：`continuation` 续帧（默认，绝大多数镜头）、`scene_change` 换场/切换地点时间、`new_character` 新角色首次出场、`closeup` 特写/细节插入（允许跳切）、`opening` 仅第 1 镜且无上游承接时、`state_jump` 同机位状态跳变（切前不在/切后在，如灯闪现身；仅特效演绎时使用）；',
-            '- **一镜只做一个主动作**：转身、走路、推镜、换表情不要塞进同一镜——模型只会执行前半段，下一镜就对不上；',
+            '- **一镜只做一个主动作**：转身、走路、推镜、换表情不要塞进同一镜——模型只会执行前半段，下一镜就对不上；**连续位移（轻功/飞行/攀爬/墙跑/连续跨阶）算一个主动作**，见下方移动条款；',
             '- **一段一运镜**：不要又推又横移又摇；',
-            '- **大位移拆镜**：人物横移超过画面 1/4、或场景大换位，就再拆一镜（用不同景别接，而不是一镜硬走）；',
+            '- **大位移拆镜**：人物横移超过画面 1/4、或场景大换位，就再拆一镜（用不同景别接，而不是一镜硬走）——**轻功/飞行/攀爬/墙跑/连续跨阶按下方移动条款：拆镜只拆接触点**；',
             '- **轴线一致**：两人对话，同一轴线关系（如男左女右）在相邻镜必须保持一致，不得越轴。',
           ] : []).join('\n')
         : [
@@ -11469,7 +11883,7 @@ function queueThumb(assetId) {
             '- motion = action & camera for the shot (action beats, camera move, emotional rhythm, <=50 words); do not repeat visual; what carries the motion is decided by the picture - the body, an effect, light or the environment are all valid (FX projects: see the extension clauses below);',
             '- **[ACTION LAYERING - HARD] timeBeats is this shot\'s three time beats (array, in order)**: split "one action" into **wind-up -> drive -> settle**, each beat describing a VISIBLE body/prop state, e.g. ["0s right hand half-way up, knuckles tightening","1.2s hand reaches the chest, shoulder line pressing forward","3s it settles over the envelope, a raindrop sliding off the fingers"]. **A single beat means the model performs a single pose (measured user feedback: minimal motion, pan-only)**; any shot >=2s must carry 3 beats, rapid cuts <=1s may carry 1. **Every beat must be filmable - never "he feels / he realizes"**;',
             '- **camera = body/lens/move for this shot** (not just "push in / pan"): write "shot size + focal length & aperture + move start->end", e.g. "medium close-up 50mm f/2.0, slow push from waist height to the face, constant speed, decelerating to a stop 0.2s before the face". **Never use empty template verbs like push in / pull out / pan alone** (that is exactly what produces the "pan-only" result); **one primary camera move per shot** - if you need two, split the shot;',
-            '- **vfx = physical effects/details that must be visible in this shot** (if unwritten they simply do not exist; the model will not add them): name 1-3 per shot by genre - slanted rain / dust motes floating in a light shaft / snowflakes near-to-far / backlit lens flare / sodium-vapour streetlamp spill / lightning flash lighting the set / coat hem lifted by wind / ripples spreading on water / paper sheets tumbling / subtle handheld shake / motion-blur trails / drifting smoke / rising steam. Write **renderable picture phenomena**, never "a beautiful frame"; **at least 3 shots per scene must carry vfx**;',
+            '- **vfx = physical effects/details that must be visible in this shot** (if unwritten they simply do not exist; the model will not add them): name 1-3 per shot by genre - slanted rain / dust motes floating in a light shaft / snowflakes near-to-far / backlit lens flare / sodium-vapour streetlamp spill / lightning flash lighting the set / coat hem lifted by wind / ripples spreading on water / paper sheets tumbling / subtle handheld shake / motion-blur trails / drifting smoke / rising steam. Write **renderable picture phenomena**, never "a beautiful frame"; **action/ability/spectacle scenes need vfx on at least 3 shots; pure dialogue scenes may leave it empty**;',
             '- **[TONE - PER SHOT] write this shot\'s dominant colour / colour temperature / contrast into visual per the look\'s colour thesis (e.g. "sodium-amber key, teal fill, high contrast") - tone is a per-shot fact, never just "cinematic"**;',
             '- characters/scene/props arrays must use plain names from the script and series bible (no @) so assets match; empty props array if none;',
             '- **dialogue = the character lines that fall in this shot**, moved verbatim from the script ({"role":"Name","line":"exact line"}); never rewrite lines; empty array if none; keep one speaker per shot when possible (helps voice-reference extraction);',
@@ -11488,16 +11902,16 @@ function queueThumb(assetId) {
             '- **Pick the shot size by emotion**: loneliness/despair/grand crisis = wide; confrontation/action/relationship = full; dialogue/probing/info exchange = medium; shock/suspicion/inner shake = close-up; breakdown/screaming/emotional burst = extreme close-up; key detail/prop reveal = big close-up — conflicts play wide, reveals move close, bursts go extreme, reversals can pull wide; the changing distance itself tells the emotion;',
             '- **Rapid cuts (<1.5s) get minimal visual/motion** (one action, one piece of in-frame information); long durations are earned by information density — duration must match content;',
             '- Output JSON only.',
-          ].concat(FX_RULES, combat.hit ? [combatContractAddendum(zh)] : [], contOn ? [
+          ].concat(FX_RULES, combat.hit ? [combatContractAddendum(zh)] : [], movement.hit ? [movementContractAddendum(zh)] : [], contOn ? [
             '',
             '**[CONTINUITY - HARD] the film is generated in segments and each segment cannot see the previous one, so the "hand-off point" must be written into the storyboard. Every shot except the last MUST carry tail and cam:**',
             '- **tail (hand-off tail state)**: the state at the LAST instant of this shot, in one line - where the posture stops mid-motion, facing, gaze target, hand/prop position, blocking (e.g. "right hand half-way up to the chest, eyes still locked on @Chen@, @Nuonuo@ half a step behind his left shoulder"). It MUST be a mid-motion state, never a settled/completed pose: a cut on a static freeze leaves nothing for the next shot to continue, which is exactly what makes the seam visible;',
             '- **cam (camera carry-over)**: the move direction and speed of this shot, written so the next shot can continue it (e.g. "lateral right, constant speed, never stops"; "slow push-in, almost settled"). Last shot: "settle to static". Avoid reversing direction on adjacent shots (right pan then sudden left pan reads as a jump); if you need a reversal, make the cut a wipe/over-shoulder/insert close-up;',
             '- **start**: the start state, needed only for shot 1 or shots whose seg is not a continuation; continuation shots omit it (they inherit the previous tail);',
             '- **seg (segment type)**: `continuation` (default, most shots), `scene_change` (new place/time), `new_character` (a character appears for the first time), `closeup` (insert/detail, jump cut allowed), `opening` (only shot 1 with no upstream continuation), `state_jump` (same-framing state jump: absent before the cut / present after, e.g. a lantern-flash reveal; FX projects only);',
-            '- **one primary action per shot**: never pack a turn + walk + push-in + expression change into one shot - the model only executes the first half and the next shot cannot match it;',
+            '- **one primary action per shot**: never pack a turn + walk + push-in + expression change into one shot - the model only executes the first half and the next shot cannot match it; **a continuous traversal (qinggong/flight/climb/wall-run/multi-step leap) counts as ONE primary action** - see the movement clause below;',
             '- **one camera move per shot**;',
-            '- **split big displacements**: if a character crosses more than 1/4 of the frame, or the staging changes a lot, break it into another shot (different shot size) instead of one long move;',
+            '- **split big displacements**: if a character crosses more than 1/4 of the frame, or the staging changes a lot, break it into another shot (different shot size) instead of one long move - **for qinggong/flight/climb/wall-run/multi-step leaps follow the movement clause below: split only at contact points**;',
             '- **keep the axis**: in a dialogue, the same side relationship (e.g. man left / woman right) must hold across adjacent shots - never cross the line.',
           ] : []).join('\n');
       // 按当前专家调度（与剧本生成同一套专家）；未取到技能时回退内置创作方法论
@@ -11547,7 +11961,7 @@ function queueThumb(assetId) {
         }
         const sh = prevTail.shot;
         if (!sh) return null;
-        const dl = (sh.dialogue || []).map((d) => d.role + (zh ? '：' : ': ') + d.line).join(zh ? '；' : '; ');
+        const dl = dlgList(sh).map((d) => d.role + (zh ? '：' : ': ') + d.line).join(zh ? '；' : '; ');
         const tailState = String(sh.tail || '').trim();
         const camState = String(sh.cam || '').trim();
         return zh
@@ -11635,9 +12049,7 @@ function queueThumb(assetId) {
         scene: String(s.scene || ''),
         props: Array.isArray(s.props) ? s.props.map(String).slice(0, 6) : [],
         duration: Number.isFinite(Number(s.duration)) ? Math.max(0.3, Math.round(Number(s.duration) * 10) / 10) : 3,
-        dialogue: Array.isArray(s.dialogue)
-          ? s.dialogue.slice(0, 6).map((d) => ({ role: String(d && d.role || '').trim().slice(0, 24), line: String(d && d.line || '').trim().slice(0, 200) })).filter((d) => d.role && d.line)
-          : [],
+        dialogue: dlgList(s).slice(0, 6).map((d) => ({ role: String(d.role || '').trim().slice(0, 24), line: String(d.line || '').trim().slice(0, 200) })).filter((d) => d.role && d.line),
         sfx: String(s.sfx || '').trim().slice(0, 120),
       }));
     }
@@ -11688,9 +12100,7 @@ function queueThumb(assetId) {
           camera: String((s && s.camera) || '').slice(0, 160),
           timeBeats: Array.isArray(s && s.timeBeats) ? s.timeBeats.map(String).map((x) => x.trim()).filter(Boolean).slice(0, 4) : [],
           duration: Math.max(0.3, Math.round((en - st) * 10) / 10),
-          dialogue: Array.isArray(s && s.dialogue)
-            ? s.dialogue.slice(0, 6).map((d) => ({ role: String((d && d.role) || '').trim().slice(0, 24), line: String((d && d.line) || '').trim().slice(0, 200) })).filter((d) => d.role && d.line)
-            : [],
+          dialogue: dlgList(s).slice(0, 6).map((d) => ({ role: String(d.role || '').trim().slice(0, 24), line: String(d.line || '').trim().slice(0, 200) })).filter((d) => d.role && d.line),
           sfx: String((s && s.sfx) || '').trim().slice(0, 120),
           characters: Array.isArray(s && s.characters) ? s.characters.map(String).slice(0, 6) : [],
           scene: String((s && s.scene) || '').slice(0, 120),
@@ -11811,7 +12221,7 @@ function queueThumb(assetId) {
       // 拼接同 shots 数组内全部对白文本；shots 无 dialogue 字段（旧数据）时按「无对白可查」自然不跳过。
       let dialogueAll = '';
       for (const sh of shots || []) {
-        for (const d of ((sh && sh.dialogue) || [])) dialogueAll += ' ' + String((d && d.line) || '');
+        for (const d of dlgList(sh)) dialogueAll += ' ' + String((d && d.line) || '');
       }
       const check = (title, kind, name, entity) => {
         const q = String(name || '').trim().toLowerCase();
@@ -12552,7 +12962,11 @@ function queueThumb(assetId) {
         ip = fromKind === 'text' ? pickIn('text', 'prompt') : (isImageLike(fromNode) ? pickIn('image', 'ref') : null);
       } else if (toNode.type === 'video') {
         if (fromKind === 'text') ip = pickIn('text', 'prompt');
-        else if (isImageLike(fromNode)) ip = pickIn('image', 'ref');
+        else if (hintIn === 'vref') {
+          // 显式拖到「参考视频」口：只接受视频源，绝不悄悄改成图片参考
+          ip = isVideoLike(fromNode) ? pickIn('video', 'vref') : null;
+          if (!ip) return { error: '参考视频端口只接受视频节点' };
+        } else if (isImageLike(fromNode)) ip = pickIn('image', 'ref');
         else if (isVideoLike(fromNode)) ip = pickIn('image', 'frame');
       } else if (toNode.type === 'finalcut') {
         ip = isVideoLike(fromNode) ? pickIn('video', 'in') : (fromNode.type === 'audio' ? pickIn('audio', 'audio') : null);
@@ -12628,6 +13042,7 @@ function queueThumb(assetId) {
       // 分镜承接另保留上下两个角点（下边缘中部 = tail 输出，上边缘中部 = prev 输入）。
       if (n.type === 'storyboard' && portId === 'tail') return { x: n.x + n.w / 2, y: n.y + (n.h || NODE_H) };
       if (n.type === 'storyboard' && portId === 'prev') return { x: n.x + n.w / 2, y: n.y };
+      if (n.type === 'video' && portId === 'vref') return { x: n.x, y: n.y + (n.h || NODE_H) * 0.72 };
       return { x: dir === 'out' ? n.x + n.w : n.x, y: n.y + (n.h || NODE_H) / 2 };
     }
     function edgeGeom(e) {
@@ -12701,7 +13116,7 @@ function queueThumb(assetId) {
       const zh = effLang() !== 'en';
       const durOf = (s) => Math.max(0.3, Number(s.duration) || 3);
       const total = Math.round(shots.reduce((a, s) => a + durOf(s), 0) * 10) / 10;
-      const hasDialogue = shots.some((s) => (s.dialogue || []).length);
+      const hasDialogue = shots.some((s) => dlgList(s).length);
       const head = seg && seg.count > 1
         ? (zh
           ? `【按镜头切段 · 第 ${seg.index + 1}/${seg.count} 段】本段只生成 ${shots.length} 镜、总时长 ${total} 秒（全表第 ${seg.from + 1}–${seg.to + 1} 镜）。严格按下列顺序与时长切镜（每镜时长不可变），镜头之间直接硬切，不要叠加转场。`
@@ -12740,24 +13155,13 @@ function queueThumb(assetId) {
         const parts = [];
         if (String(s.visual || '').trim()) parts.push(String(s.visual).trim());
         if (String(s.motion || '').trim()) parts.push((zh ? '运镜/动作：' : 'Camera/Action: ') + String(s.motion).trim());
-        // 动作三节拍：这是"动作极简、只会平移"的直接解药——不写节拍，模型只演一个姿势
-        const beats = Array.isArray(s.timeBeats) ? s.timeBeats.filter((b) => String(b || '').trim()) : [];
-        if (beats.length) {
-          parts.push((zh ? '动作节拍（按时间推进，不可省略任何一拍）' : 'Action beats (in order, none may be skipped)') + '：' + beats.join(zh ? ' → ' : ' -> '));
-        }
-        const cam = String(s.camera || '').trim();
-        if (cam) parts.push((zh ? '机位/焦段/运镜' : 'Camera/lens/move') + '：' + cam);
-        const vfx = String(s.vfx || '').trim();
-        if (vfx) parts.push((zh ? '特效（必须可见）' : 'VFX (must be visible)') + '：' + vfx);
-        // 打斗因果块（V3.1 嫁接）：打斗镜把「攻击指向/对手回应/受力破坏/攻守归属」编进视频
-        // 提示词——分段生成时模型看不到别的段，因果只能靠写在提示词里。空字段不注入。
-        const cct = combatCausalityText(s, zh);
-        if (cct) parts.push(cct);
-        const dls = (s.dialogue || []).map((d) => String(d && d.role || '').trim() + '：' + String(d && d.line || '').trim()).filter((x) => x.replace('：', '').trim());
+        // 动作节拍 / 机位焦段 / 特效 / 打斗因果：与结构化路径共用同一事实源
+        parts.push(...shotActionDetailParts(s, { zh }));
+        const dls = dlgList(s).map((d) => String(d && d.role || '').trim() + '：' + String(d && d.line || '').trim()).filter((x) => x.replace('：', '').trim());
         if (dls.length) {
           parts.push(zh
-            ? '台词（由' + (s.dialogue || []).map((d) => String(d && d.role || '').trim()).filter(Boolean).join('、') + '在画面内开口说出，口型与台词同步）：' + dls.join('；')
-            : 'Dialogue (spoken on screen by ' + (s.dialogue || []).map((d) => String(d && d.role || '').trim()).filter(Boolean).join(', ') + ', lip-synced): ' + dls.join('; '));
+            ? '台词（由' + dlgList(s).map((d) => String(d && d.role || '').trim()).filter(Boolean).join('、') + '在画面内开口说出，口型与台词同步）：' + dls.join('；')
+            : 'Dialogue (spoken on screen by ' + dlgList(s).map((d) => String(d && d.role || '').trim()).filter(Boolean).join(', ') + ', lip-synced): ' + dls.join('; '));
         }
         if (String(s.sfx || '').trim()) parts.push((zh ? '音效：' : 'SFX: ') + String(s.sfx).trim());
         lines.push((zh ? `镜头${i + 1}（${dur}s）：` : `Shot ${i + 1} (${dur}s): `) + parts.join(zh ? '；' : '; '));
@@ -12953,7 +13357,7 @@ function queueThumb(assetId) {
     /** 分镜节点的资产文本（自动入库与手动"存为资产"共用，避免两处格式漂移）。 */
     function storyboardAssetText(shots) {
       return (shots || []).map((x) => {
-        const dls = (x.dialogue || []).map((d) => `${d.role}：${d.line}`).join('\n');
+        const dls = dlgList(x).map((d) => `${d.role}：${d.line}`).join('\n');
         const sfx = String(x.sfx || '').trim();
         return `【${x.title}】${x.duration}s\n画面：${x.visual}\n动作：${x.motion}`
           + (dls ? `\n${dls}` : '')
@@ -12973,7 +13377,7 @@ function queueThumb(assetId) {
       try {
         const prev = prevSceneTail(n); // 场 N-1 的尾镜 → 作为本场第 1 镜的硬性承接约束
         const targetDur = Math.max(0, Math.round(Number(n.data.targetDuration) * 10) / 10) || 0;
-        const shots = await aiStoryboardShots(st, n.data.requirement, Number(n.data.count) || 0, n.data.model, (kind, d) => aiStreamAppend(n.id, kind, d), prev, { cont: n.data.cont !== false, targetDuration: targetDur, combatMode: String(n.data.combatMode || 'auto') });
+        const shots = await aiStoryboardShots(st, n.data.requirement, Number(n.data.count) || 0, n.data.model, (kind, d) => aiStreamAppend(n.id, kind, d), prev, { cont: n.data.cont !== false, targetDuration: targetDur, combatMode: String(n.data.combatMode || 'auto'), movementMode: String(n.data.movementMode || 'auto') });
         // 总时长机械归位（issue：下拉硬约束的执行侧保底）：模型 Σ≠X 时按比例缩放各镜 duration，
         // 末镜吸收舍入残差 → Σ 恰等于 X。只缩放时长，绝不动内容字段；自动档（targetDur=0）零操作。
         if (targetDur && shots.length) {
@@ -13279,7 +13683,11 @@ function queueThumb(assetId) {
           update((s) => { const nd = s.graph.nodes[n.id]; if (nd) nd.data.progress = null; });
           if (!cases.length) throw new Error(T('noResult'));
         } else {
-          const { refs, entities, audioBlobs } = await collectRefs(n, prompt, bible);
+          const { refs, entities, audioBlobs, videoBlobs, videoUrls } = await collectRefs(n, prompt, bible);
+          const videoRefs = [
+            ...videoBlobs.map((v) => ({ assetId: v.assetId, blob: v.blob, url: '', name: v.name || '视频参考' })),
+            ...videoUrls.map((url, i) => ({ assetId: '', blob: null, url, name: '视频参考' + (i + 1) })),
+          ];
           // —— 决策基座（分镜切片/时长策略/衔接规划）：与「请求预览」共用同一份（assembleVideoRequest）——
           const vctx = videoRequestContext(n);
           // 首帧来源：① frame 口连线（用户显式）② 续帧链自动取「上一个视频」的尾帧
@@ -13313,6 +13721,7 @@ function queueThumb(assetId) {
             refs: refs.map((r) => ({ name: r.name, category: r.category, entity: r.entity || '' })),
             entities,
             audioNames: audioBlobs.map((a) => a.name),
+            videoNames: videoRefs.map((v) => v.name),
             hasFrame: !!frameBlob,
             frameAuto,
           });
@@ -13340,6 +13749,7 @@ function queueThumb(assetId) {
             duration: autoDuration, resolution: n.data.resolution, ratio: n.data.ratio,
             frameMode, hardFrame,
             refNames: params.refNames, audioNames: params.audioNames,
+            videoNames: videoRefs.map((v) => v.name),
             promptChars: p.length, effectivePrompt: p, taskId: '', status: 'submitted',
           });
           let subTid = ''; // onTask 回传的任务 id（失败留痕要能对上已提交的任务）
@@ -13362,6 +13772,7 @@ function queueThumb(assetId) {
                 prompt: p,
                 refs: refs.map((r) => ({ assetId: r.assetId, name: r.name, mimeType: (r.blob && r.blob.type) || '' })),
                 audioRefs: audioBlobs.map((a) => ({ assetId: a.assetId, name: a.name, mimeType: (a.blob && a.blob.type) || '' })),
+                videoRefs: videoRefs.map((v) => ({ assetId: v.assetId || '', name: v.name, mimeType: (v.blob && v.blob.type) || '', url: v.url || '' })),
                 firstFrame,
                 duration: autoDuration, resolution: n.data.resolution, ratio: n.data.ratio,
                 frameMode, hardFrame, extra,
@@ -13385,6 +13796,7 @@ function queueThumb(assetId) {
                   logVideoSubmission({ ...logBase(), taskId: subTid, status: 'submitted' }); // 提交留痕（自动、无感）
                 },
                 audioRefs: audioBlobs.map((a) => a.blob), // 角色声音参考（@引用实体名下的音频资产）
+                videoRefs, // 参考视频：{ assetId, blob, url, name }；Ark/Wan 需要 v.url 为公网 URL
               });
             }
           } catch (eSub) {
@@ -14135,7 +14547,7 @@ function queueThumb(assetId) {
           const fromNodeId = nodeEl && nodeEl.getAttribute('data-node-id');
           const fromNode = fromNodeId ? S.graph.nodes[fromNodeId] : null;
           if (fromNode && fromNode.id !== lf.node.id) {
-            connectAuto(fromNode.id, lf.node.id, { fromPort: portEl && portEl.getAttribute('data-port-out') });
+            connectAuto(fromNode.id, lf.node.id, { fromPort: portEl && portEl.getAttribute('data-port-out'), toPort: lf.port === 'auto' ? undefined : lf.port });
           }
         }
       }
@@ -14673,6 +15085,11 @@ function queueThumb(assetId) {
         // 端口单点：左侧边缘中心 = 输入，右侧边缘中心 = 输出（语义端口由系统自动判定）
         h('div', { key: 'in', style: { position: 'absolute', left: -5.5, top: '50%', marginTop: -5.5 }, className: 'dshic-port-wrap' },
           h(PortEl, { n, port: { id: 'auto', kind: inKind }, dir: 'in' })),
+        // 视频节点额外的「参考视频」输入口：左下边缘，与主输入口分开，避免被自动选口抢走
+        n.type === 'video'
+          ? h('div', { key: 'in-vref', style: { position: 'absolute', left: -5.5, top: '72%', marginTop: -5.5 }, className: 'dshic-port-wrap' },
+              h(PortEl, { n, port: { id: 'vref', kind: 'video' }, dir: 'in', corner: true }))
+          : null,
         h('div', { key: 'out', style: { position: 'absolute', right: -5.5, top: '50%', marginTop: -5.5 }, className: 'dshic-port-wrap' },
           h(PortEl, { n, port: { id: 'auto', kind: outKind }, dir: 'out' })),
         // 分镜承接：下边缘中部（tail 输出）→ 下一个分镜上边缘中部（prev 输入）
@@ -14721,7 +15138,7 @@ function queueThumb(assetId) {
     }
     function portLabel(pid) {
       const map = {
-        prompt: T('portPrompt'), ref: T('portRef'), frame: T('portFrame'),
+        prompt: T('portPrompt'), ref: T('portRef'), frame: T('portFrame'), vref: T('portVRef'),
         in: T('portIn'), out: T('portOut'), last: T('lastFrame'), tailpick: T('tailPick'),
         char: T('portChar'), scene: T('portScene'), prop: T('portProp'),
         visual: T('portVisual'), motion: T('portMotion'), script: T('portScript'),
@@ -14782,7 +15199,7 @@ function queueThumb(assetId) {
         }
         return out;
       })();
-      const roles = [...new Set(shots.flatMap((s) => (s.dialogue || []).map((l) => String(l.role || '').trim()).filter(Boolean)))];
+      const roles = [...new Set(shots.flatMap((s) => dlgList(s).map((l) => String(l.role || '').trim()).filter(Boolean)))];
       const [role, setRole] = useState('');
       const [manual, setManual] = useState(false);
       const [startS, setStartS] = useState('0');
@@ -14797,7 +15214,7 @@ function queueThumb(assetId) {
         let t = 0;
         for (const s of shots) {
           const d = Number(s.duration) || 0;
-          const lines = (s.dialogue || []).filter((l) => String(l.role || '').trim().toLowerCase() === rl);
+          const lines = dlgList(s).filter((l) => String(l.role || '').trim().toLowerCase() === rl);
           if (lines.length) out.push({ title: s.title, from: t, to: t + d, lines: lines.map((l) => l.role + '：' + l.line) });
           t += d;
         }
@@ -15098,6 +15515,7 @@ function queueThumb(assetId) {
       const refs = Array.isArray(i.refs) ? i.refs : [];
       const entities = Array.isArray(i.entities) ? i.entities : [];
       const audioNames = Array.isArray(i.audioNames) ? i.audioNames : [];
+      const videoNames = Array.isArray(i.videoNames) ? i.videoNames : [];
       const hasFrame = !!i.hasFrame;
       const frameAuto = !!i.frameAuto;
       // 与旧内联实现同名（重构红线：p 逐字等价的最强自证——本函数体即原 runGenNode 视频分支原文）
@@ -15109,7 +15527,7 @@ function queueThumb(assetId) {
       // 硬首帧只在"不挂实体参考图"时可用（多数厂商 first_frame 与 reference_image 互斥）；
       // 续帧段若还要实体参考图 → 尾帧降级为首张参考图 + 软锚定（frameAnchorText 会写明）
       const hardFrame = useFrame && frameMode === 'hard';
-      const anchorRole = (useFrame && !hardFrame && refs.length) ? 'reference_image' : 'first_frame';
+      const anchorRole = (useFrame && ((!hardFrame && refs.length) || videoNames.length)) ? 'reference_image' : 'first_frame';
       let music = '';
       try { const ex2 = parseExtraParams(n.data.vidExtra); if (ex2 && typeof ex2.music === 'string') music = ex2.music; } catch { /* 扩展参数非法时忽略音乐提示 */ }
       // 跨段承接说明：本分镜第 1 镜承接上一个分镜表尾镜（续帧时首帧图已带画面，这里补文字约束）
@@ -15139,6 +15557,11 @@ function queueThumb(assetId) {
         const pre = [frameAnchorText({ hasFrame: useFrame, role: anchorRole, zh }), continuity].filter(Boolean).join(zh ? '；' : '; ');
         if (pre) p = pre + '\n' + p;
       }
+      // 参考视频不进 [图N] 绑定；单独按 [视频N] 标注，避免模型把视频当图片参考。
+      if (videoNames.length && !handStructured) {
+        const vn = videoMediaNote(videoNames);
+        if (vn) p = p + '\n' + vn;
+      }
       // 自动组装路径才追加技能包风格锁；手写厂商结构化提示词保持用户协议结构
       if (!handStructured) {
         try {
@@ -15154,6 +15577,7 @@ function queueThumb(assetId) {
       if (sbUp && !durationPlan.value) warnings.push('已连接分镜但暂无镜头时长：视频时长回退 5s（先生成分镜镜头后重跑）');
       if (autoDuration > 15) warnings.push('时长 ' + autoDuration + 's 超过单次生成上限 15s：厂商可能直接拒绝（如中转站 400）——建议按镜头切段或压缩镜头');
       if (refs.length > 4) warnings.push('参考图 ' + refs.length + ' 张可能超过厂商常见上限（4 张）：超出部分可能被忽略——请核对厂商文档');
+      if (videoNames.length) warnings.push('参考视频 ' + videoNames.length + ' 段：支持情况取决于厂商/模型（Seedance / MiniMax H3 / Wan / Vidu / Runway Kling O3·Hailuo 3 / Veo 3.1 / PixVerse）；Ark/Wan 只接受公网 http(s) 视频 URL，本地视频不会自动上传');
       if (useFrame && !hardFrame && refs.length) warnings.push('硬首帧与实体参考图互斥：已降级为参考图锚定');
       if (frameMode === 'off' && frameWired) warnings.push('首帧已接线但 frameMode=off：本请求不带首帧');
       return {
@@ -15164,6 +15588,7 @@ function queueThumb(assetId) {
           refNames: refs.map((r) => r.entity || r.name || ''),
           refRoles: refs.map((r) => r.category || ''),
           audioNames,
+          videoNames,
           modelLabel: mcfg ? ((mcfg.providerName || mcfg.providerId) + ' / ' + mcfg.model) : '',
           segMeta: segMetaRef,
           warnings,
@@ -15190,6 +15615,15 @@ function queueThumb(assetId) {
         const rec = aid ? assetMem.get(aid) : null;
         return { name: String((rec && rec.name) || (src && (src.data.label || src.data.placeholderName)) || '…'), category: (rec && rec.category) || 'general', entity: '' };
       });
+      const videoNames = [];
+      const vrefEdges = S.graph.edges.filter((e) => e.toNode === n.id && e.toPort === 'vref');
+      for (const e of vrefEdges) {
+        const src = S.graph.nodes[e.fromNode];
+        const aid = src ? servedAssetId(src, e.fromPort) : null;
+        const rec = aid ? assetMem.get(aid) : null;
+        videoNames.push(String((rec && rec.name) || (src && (src.data.label || src.data.placeholderName)) || '视频参考'));
+      }
+      for (const u of videoRefUrlList(n.data)) if (!videoNames.includes(u)) videoNames.push(u);
       let hasFrame = false;
       let frameAuto = false;
       const fe = S.graph.edges.find((x) => x.toNode === n.id && x.toPort === 'frame');
@@ -15199,7 +15633,7 @@ function queueThumb(assetId) {
         const pv = autoPrevVideoNode(n);
         if (pv && pv.data.assetId) { hasFrame = true; frameAuto = true; }
       }
-      return { prompt, bible, refs, entities: bundle.entities, audioNames, hasFrame, frameAuto };
+      return { prompt, bible, refs, entities: bundle.entities, audioNames, videoNames, hasFrame, frameAuto };
     }
 
     /** 自定义数值的统一夹取：低于下限视为无效（0 是“自动”等保留值，不能悄悄变成 1）；
@@ -15786,7 +16220,7 @@ function queueThumb(assetId) {
         const [pid] = String(modelValue || '').split('|');
         const p = (settings.videoProviders || []).find((x) => x.id === pid);
         const vendor = p ? detectVideoVendor({ vendor: p.vendor, url: p.url, protocol: p.protocol }) : 'openai';
-        const caps = VIDEO_REF_CAPS[vendor] || { img: 8 };
+        const caps = videoRefCapsFor(vendor, p && p.model);
         const nRefs = (refItems || []).length;
         const warns = [];
         const label = (VIDEO_VENDORS[vendor] && VIDEO_VENDORS[vendor].label) || vendor;
@@ -15996,6 +16430,17 @@ function queueThumb(assetId) {
                 onChange: (v) => setData('combatMode', v),
               })
             : null,
+          isStoryboard
+            ? h(PopupSelect, {
+                value: String(n.data.movementMode || 'auto'), width: 88, title: T('movementModeLabel'),
+                options: [
+                  { value: 'auto', label: T('movementAuto') },
+                  { value: 'on', label: T('movementOn') },
+                  { value: 'off', label: T('movementOff') },
+                ],
+                onChange: (v) => setData('movementMode', v),
+              })
+            : null,
           (isImage || isVideo || isFinalCut)
             ? h(PopupSelect, {
                 value: n.data.ratio || '16:9', options: ratioOpts, onChange: onRatio, width: 74, title: T('ratioLabel'),
@@ -16161,6 +16606,15 @@ function queueThumb(assetId) {
               placeholder: T('extraParamsPh'),
               title: T('extraParamsHint'),
               onChange: (e) => setData(isVideo ? 'vidExtra' : 'imgExtra', e.target.value),
+              onPointerDown: (e) => e.stopPropagation(),
+            })
+          : null,
+        isVideo
+          ? h('input', {
+              className: 'dshic-input', value: String(n.data.videoRefUrls || ''),
+              placeholder: T('videoRefUrlsPh'),
+              title: T('videoRefUrlsHint'),
+              onChange: (e) => setData('videoRefUrls', e.target.value),
               onPointerDown: (e) => e.stopPropagation(),
             })
           : null,
@@ -17348,8 +17802,8 @@ function queueThumb(assetId) {
                   String(sh.cam || '').trim()
                     ? h('div', { className: 'dshic-shot-label', style: { marginTop: 2, opacity: 0.85 } }, '🎥 ' + String(sh.cam).trim())
                     : null,
-                  (sh.dialogue || []).length
-                    ? h('div', { className: 'dshic-shot-label', style: { marginTop: 3 } }, '台词 ' + sh.dialogue.map((d) => `${d.role}：${d.line}`).join('；'))
+                  dlgList(sh).length
+                    ? h('div', { className: 'dshic-shot-label', style: { marginTop: 3 } }, '台词 ' + dlgList(sh).map((d) => `${d.role ? d.role + '：' : ''}${d.line}`).join('；'))
                     : null,
                   String(sh.sfx || '').trim()
                     ? h('div', { className: 'dshic-shot-label', style: { marginTop: 2, opacity: 0.85 } }, '音效 ' + String(sh.sfx).trim())
@@ -18623,6 +19077,106 @@ function queueThumb(assetId) {
       { id: 'hit_recoil', zh: '上身后折、双臂散开、后脚撤半步卸力', en: 'upper body folds back, arms fly open, rear foot steps back to absorb the hit' },
       { id: 'knockdown', zh: '全身放倒、四肢摊开、重心彻底失守', en: 'body laid flat, limbs sprawled, balance fully broken' },
     ];
+    // ============================================================
+    // 移动/追逐语义（与宿主侧 movement-semantics.js 逐字同构；
+    // 漂移守卫：scripts/test-movement-semantics.mjs）
+    // ============================================================
+    const MOVEMENT_ACTION_LEXICON = [
+      { id: 'dash_forward', zh: '前腿蹬直、上身前压、双臂前后摆开冲刺', en: 'front leg extends, torso presses forward, arms swing in opposition while dashing' },
+      { id: 'fly', zh: '身体前倾腾空、前腿屈膝收于裆前、后腿向后舒展、衣袂后拖、抬头锁定落点', en: 'body pitched forward in the air, front knee tucked, rear leg extended back, cloth trailing, eyes locked on the landing point' },
+      { id: 'crouch', zh: '前脚掌先触地、膝盖深屈卸力、重心下沉、尘从脚边外扩', en: 'forefoot lands first, knees fold deep to absorb, weight sinks, dust blooms outward from the feet' },
+      { id: 'wall_contact', zh: '脚掌贴墙、身体与墙成 30–45°、重心向墙内压、手指或爪尖抓住砖缝', en: 'sole planted on the wall, body angled 30-45 degrees to it, weight pressed into the wall, fingers or claws hooking a seam' },
+      { id: 'wall_push', zh: '屈膝蓄力后蹬墙、墙体碎屑落下、身体沿墙面斜向弹出', en: 'knees load and drive off the wall, debris falls, body launches diagonally away from the surface' },
+      { id: 'monster_pounce', zh: '四肢着地压低、脊柱弓起、后肢蹬地、爪尖抓地', en: 'body low on all fours, spine arched, hind legs drive, claws dig into the ground' },
+      { id: 'land_roll', zh: '落地顺势前滚、肩背依次触地、起身继续跑', en: 'land and roll forward, shoulder and back contacting in sequence, rise back into the run' },
+    ];
+
+    function detectMovementScene(text, opts) {
+      // 自动检测目前覆盖中文剧本；英文剧本请用 movementMode:'on' 强制注入。
+      const o = opts || {};
+      const mode = String(o.mode || o.movementMode || 'auto').toLowerCase();
+      if (mode === 'on') return { hit: true, matched: [], mode: 'on' };
+      if (mode === 'off') return { hit: false, matched: [], mode: 'off' };
+      const t = String(text || '');
+      if (!t.trim()) return { hit: false, matched: [], mode: 'auto' };
+      const HIT = new RegExp([
+        '追逐', '追赶', '追逃', '追上', '追来', '追去', '追进', '追出', '追击',
+        '逃走', '逃开', '逃向', '逃进', '逃出', '逃亡',
+        '狂奔', '疾跑', '疾奔', '奔跑', '飞奔', '跑下', '跑上', '跑过', '跑进', '跑出',
+        '冲下', '冲上', '冲向', '冲进', '冲出',
+        '飞跃', '飞跨', '飞掠', '飞身', '飞行', '飞翔', '腾空', '掠出', '掠向', '窜上', '窜出', '窜向',
+        '攀上', '攀爬', '攀越', '翻墙', '翻上', '翻越', '飞檐走壁', '踏墙', '蹬墙', '墙面奔', '沿墙',
+        '轻功', '俯冲', '扑下', '扑击', '连跨', '纵身一跃', '跃下', '跃上', '跃过', '跃起',
+        '跳下', '跳上', '跳过', '翻身', '翻过',
+      ].join('|'), 'g');
+      const CROSS = /跨过|跨上|跨下/;
+      const PATH = /(台阶|石阶|阶|沟|墙|栏|屋顶|屋脊|水面|裂缝|槛|檐)/;
+      const DIALOGUE = /说道|说：|喊道|念道|心里想|暗想|旁白|字幕|歌词/g;
+      const PAST = /回忆起|回想起|当年|梦里|梦中|传说|故事里|电影里/;
+      const lines = t.split(/\n|。|；|;|！|？|!|\?/);
+      const matched = [];
+      for (const raw of lines) {
+        if (!raw) continue;
+        // 只剥引号内对白与说话标签，保留同一句里的动作（「说道，纵身跃上屋脊」仍要命中）。
+        const ln = raw
+          .replace(/「[^」]*」|“[^”]*”|"[^"]*"/g, ' ')
+          .replace(DIALOGUE, ' ');
+        if (!ln.trim()) continue;
+        if (PAST.test(ln)) continue;
+        const ms = ln.match(HIT) || [];
+        if (!ms.length && CROSS.test(ln) && PATH.test(ln)) ms.push('跨过');
+        for (const w of ms) {
+          matched.push(w);
+          break;
+        }
+        if (matched.length >= 6) break;
+      }
+      return { hit: matched.length > 0, matched, mode: 'auto' };
+    }
+
+    function movementContractAddendum(zh) {
+      if (!zh) {
+        return [
+          '',
+          '**[MOVEMENT / CHASE STORYBOARD - PHYSICS OF TRAVERSAL (this script contains movement; hard rules)]**',
+          '- **A continuous displacement is ONE primary action**: qinggong, flight, climbing, wall-running, multi-step leaps - the whole traversal is one action, not several; never split it into one shot per step. The craft rule "one primary action per shot" means one continuous displacement, not one step;',
+          '- **Overrides the jsonContract three-beat rule**: this movement clause covers the three-beat rule: traversal shots use 2-4 contact-point beats; the three-beat rule only governs ordinary body-action shots;',
+          '- **Overrides the lens "one clip, one piece of information" bias**: a traversal shot needs at least 2 contact points (take-off + landing); that bias applies to information/dialogue shots, not to continuous displacement;',
+          '- **Split only at contact points**: take-off, wall contact, landing. One shot may carry 2-4 contact points; never cut between every stair or every wall touch. The camera-moves rule "split when displacement exceeds 1/4 frame" yields to this clause: if the camera can hold the whole arc, one continuous tracking shot is legal;',
+          '- **Duration**: a continuous traversal shot may run 2-5s (2-4 contact points per shot); never shatter it into 0.3-0.8s rapid cuts just because it is a chase - save rapid cuts for the reaction/attack after contact;',
+          '- **User-fixed total duration wins**: when `targetDuration` fixes the total, compress per-shot durations; keep the contact points;',
+          '- **Do not use state_jump for traversal**: qinggong / wall-run / chase are visible trajectories and must happen inside the shot; state_jump is only for teleport / appearance / vanishing;',
+          '- **timeBeats are contact-point beats**: e.g. ["0s forefoot presses the 3rd step, knee deep","0.7s airborne, lead leg forward, cloth trailing","1.6s toe touches the 5th step, second push-off","2.4s landing absorbs, dust blooms outward"];',
+          '- **Stairs**: one stride covers 3-5 steps; never stair-by-stair running, never feet off the surface, never sliding in place;',
+          '- **Wall-run / climb**: write the foot or claw contact point, body-to-wall angle (about 30-45 degrees), weight pressed into the wall, debris/claw marks, and the landing point;',
+          '- **Monsters / beasts**: write mass and inertia - ground/tile/beam deformation on landing, a real turning radius; never texture-slide across the scene;',
+          '- **Chase**: write distance change, occlusion, eyeline lock, environmental damage (overturned stalls, broken tiles, dust);',
+          '- **Camera**: wide lens / low side tracking / long-lens compression follow the director lens; the framing must hold the whole arc; one continuous tracking shot is allowed; never shatter the follow into rapid cuts just to obey "one camera move per shot";',
+          '- **Action lexicon (visible body states, take directly):** ' + MOVEMENT_ACTION_LEXICON.map((x) => x.en).join('; ') + ';',
+          '- **Never**: stair-by-stair running, cutting per step, feet not contacting, weightless floating, wire-fu, sliding in place, constant-speed translation, stiff mechanical limbs, texture-sliding monsters.',
+        ];
+      }
+      return [
+        '',
+        '**【移动/追逐分镜·身法与空间（本剧本命中移动场面，以下为硬规则）】**',
+        '- **连续位移是一个主动作**：轻功、飞行、攀爬、墙跑、连续跨阶，整段位移算「一个主动作」，不是「多个动作」；不要把它拆成一阶一镜。`canvas-craft` 的「一镜一主动作」在这里指「一段连续位移」，不是「每一步」；',
+        '- **覆盖 jsonContract 的「三拍」**：移动镜按接触点写 **2–4 拍**；三拍规则只约束普通身体动作镜；',
+        '- **覆盖透镜的「一镜一信息」**：移动镜至少写 2 个接触点（起跳 + 落点）；透镜的「一镜一信息」只适用于信息镜/对话镜，不适用于连续位移；',
+        '- **拆镜只拆在接触点**：起跳点、墙面接触点、落点。一镜容纳 2–4 个接触点；不要在每一级台阶/每一个墙面之间切。`camera-moves` 的「位移超过画面 1/4 就拆镜」在移动段让位于本条：机位能容纳整条位移弧线时，允许一镜连续跟拍；',
+        '- **时长**：连续位移镜允许 2–5s（一镜 2–4 个接触点）；不要为了「追逐=快切」把它切成 0.3–0.8s 的碎镜——快切留给接触后的反应/攻击；',
+        '- **用户固定总时长优先**：`targetDuration` 固定总时长时，按总时长压缩每镜；先压时长，不删接触点；',
+        '- **不要用 state_jump 代替位移**：轻功/墙跑/追逐是可见轨迹，必须镜内完成；state_jump 只用于瞬移/现身/消失；',
+        '- **timeBeats 用接触点写**：如 ["0s 前脚掌压住第 3 级台阶，膝盖深屈","0.7s 腾空、前腿领先、衣袂后拖","1.6s 脚尖点在第 5 级台阶边缘、二次蹬出","2.4s 落地卸力、尘从脚边外扩"]；',
+        '- **台阶级差**：一步跨 3–5 阶；禁止逐阶跑、禁止脚不接触、禁止原地滑步；',
+        '- **墙跑/攀爬**：写明脚掌或爪尖的接触点、身体与墙夹角（约 30–45°）、重心压向墙、墙体碎屑/爪痕、离墙落点；',
+        '- **怪物/异兽**：写明质量与惯性——落地时地面/瓦片/木梁的变形，转向有半径；禁止像贴图一样平移；',
+        '- **追逐**：写明距离变化、遮挡关系、视线锁定、环境破坏（撞翻的摊/断瓦/扬尘）；',
+        '- **镜头**：广角/低机位侧向跟拍/长焦压缩按导演透镜；机位必须能容纳整个位移弧线，允许一镜连续跟拍；不要为了「一镜一运镜」把跟拍拆成碎切；',
+        '- **动作词表（可见身体状态，直接取用）**：' + MOVEMENT_ACTION_LEXICON.map((x) => x.zh).join('；') + '；',
+        '- **负向**：一阶一阶跑、逐阶切镜、脚不接触、无重量、钢丝感、原地滑步、匀速平移、机械抬手、怪物贴图滑动。',
+      ];
+    }
+
     /** 按场打斗检测（纯函数）：命中词 = 明确动作谓语（不是氛围词）；排除 = 对白行 /
      *  回忆·讲述语境（命中词前 6 字含过去式/叙事标记）；mode: auto=按文本，on=强制开，
      *  off=强制关（用户显式覆盖优先于检测）。只看本场剧本文本，绝不看题材标签。 */
@@ -18815,7 +19369,7 @@ function queueThumb(assetId) {
             + '　题材：' + (genreNames.join('、') || '未选')
             + '　规格：' + (nameOf('forms', profile.form) || '未选')
             + '　影调：' + (profile.look ? nameOf('looks', profile.look) : '跟随导演'),
-          '优先级：用户显式指令 > 导演透镜 > 规格（仅单镜时长与结构上压过透镜；画幅由视频节点生成时决定，不在此列）> 题材 > 影调。以下为对应切片，写提示词时按它执行；与本块冲突的通用规则让位于本块。',
+          '优先级：用户显式指令 > 导演透镜（机位/焦段/光色/剪辑） > 规格（仅单镜时长与结构上压过透镜；画幅由视频节点生成时决定，不在此列）> 题材 > 影调。连续位移的物理规则（接触点/重量/轨迹）优先于透镜的 motion_budget，但"怎么拍"仍由透镜决定。以下为对应切片，写提示词时按它执行；与本块冲突的通用规则让位于本块。',
           ...(kind === 'script' ? [scriptDoctrine] : []),
         ].join('\n');
       }
@@ -18825,7 +19379,7 @@ function queueThumb(assetId) {
           + '  Genre: ' + (genreNames.join(', ') || 'none')
           + '  Spec: ' + (nameOf('forms', profile.form) || 'none')
           + '  Look: ' + (profile.look ? nameOf('looks', profile.look) : 'follow the lens'),
-        'Precedence: explicit user instruction > director lens > spec (clip length and structure only; aspect is set on the video node) > genre > look. The slices below are binding; generic rules that disagree give way.',
+        'Precedence: explicit user instruction > director lens (camera position / focal length / colour / editing) > spec (clip length and structure only; aspect is set on the video node) > genre > look. Continuous-traversal physics (contact points / weight / trajectory) outrank the lens motion budget, while the lens still decides how it is shot. The slices below are binding; generic rules that disagree give way.',
         ...(kind === 'script' ? [scriptDoctrine] : []),
       ].join('\n');
     }
@@ -18969,6 +19523,7 @@ function queueThumb(assetId) {
       const k = kind === 'assets' ? 'assets' : 'prompt';
       // 图片与视频共用一个函数，但注入体积必须分开：图片模型会把长文当画面内容渲染。
       if (medium === 'image') return buildImageLockText(P, manifest, profile, k);
+      const zh = effLang() !== 'en';
       const parts = [];
       const push = (label, body) => {
         const b = String(body || '').trim();
@@ -18989,10 +19544,19 @@ function queueThumb(assetId) {
         }
         return (out || t.slice(0, maxBytes)).trim();
       };
-      // —— 总控锁 v2（注入分工）：导演的运镜手法/镜头语言/细色调已在分镜层被 LLM 消化成
-      //   每镜 camera/motion/visual 字段（随结构化正文进请求），这里不再倒教材——视频编码器
-      //   有效窗口只有几百 token，长锁会稀释正文。锁只保留全片级总控元素，总量 ≤1.2KB。——
-      // ① 影调美学短语：影调卡「成像底层」摘要——全片质感的总控兜底（逐镜色调已写进 visual）
+      // —— 总控锁 v3（注入分工）：透镜不再倒教材，但必须带可执行参数（焦段/机位/运动预算/主色/ASL）；
+      //   运镜手法/镜头语言仍由分镜层消化成逐镜 camera/motion/visual。缺了这组参数，切换导演
+      //   就只剩分镜文本差别，视频请求本身完全一样（用户实测）。锁只保留全片级总控元素，总量 ≤1.6KB。——
+      // ① 导演镜头锁：只抽 YAML 参数，绝不倒反例/叙事方法/提示词模板长文
+      const lensEntry = profile.lens ? (manifest.lenses || []).find((x) => x.id === profile.lens) : null;
+      if (lensEntry) {
+        const md = await readPackCard('lens', lensEntry.file);
+        if (md) {
+          const sig = P.lensSignature(md, { zh });
+          if (sig) push('导演镜头锁：', capZh(sig, 420));
+        }
+      }
+      // ② 影调美学短语：影调卡「成像底层」摘要——全片质感的总控兜底（逐镜色调已写进 visual）
       const lookEntry = profile.look ? (manifest.looks || []).find((x) => x.id === profile.look) : null;
       if (lookEntry) {
         const md = await readPackCard('look', lookEntry.file);
@@ -19001,7 +19565,7 @@ function queueThumb(assetId) {
           if (essence) push('影调质感：', capZh(essence, 200));
         }
       }
-      // ② 交付规格：单镜时长口径（规格卡）
+      // ③ 交付规格：单镜时长口径（规格卡）
       const formEntry = profile.form ? (manifest.forms || []).find((x) => x.id === profile.form) : null;
       if (formEntry) {
         const md = await readPackCard('form', formEntry.file);
@@ -19013,7 +19577,7 @@ function queueThumb(assetId) {
           if (bits.length) push('交付规格：', bits.join('；'));
         }
       }
-      // ③ 负向词：四层合并去重后只内联前 6 条——内联负向词会与正向争夺注意力（稀释规则），
+      // ④ 负向词：四层合并去重后只内联前 6 条——内联负向词会与正向争夺注意力（稀释规则），
       //    只点名最可能出现的风险类；有独立负向词字段的厂商应改走字段（runner 侧，后续接通）
       const negs = [];
       const seenNeg = new Set();
@@ -19039,7 +19603,7 @@ function queueThumb(assetId) {
       if (negs.length) push('必须排除：', negs.slice(0, 6).join(', '));
       // 特效演绎项目（fx_motion 卡）：注入速度铁律——与分镜契约同口径，锁住"模型演快必变慢走"的失败形态
       if (await fxMotionEnabledFor(pid)) {
-        push('速度与特效：', '瞬时事件（一闪/瞬移/现身）=切点两侧的状态差；速度感只来自硬切、静止主体+光效突变、甩镜；禁止镜内高速位移。');
+        push('速度与特效：', '瞬时事件（一闪/瞬移/现身）=切点两侧的状态差；速度感只来自硬切、静止主体+光效突变、甩镜；连续位移（轻功/飞行/攀爬/墙跑）必须镜内完成，用接触点节拍表现，不按逐阶切。');
       }
 
       if (!parts.length) return '';
@@ -24815,7 +25379,7 @@ const DIRECTOR_KEY_HELP = [
       const urlPh = kind === 'image'
         ? 'https://api.example.com/v1（或完整 /images/generations 端点）'
         : kind === 'video'
-          ? 'https://api.example.com/v1/video/generations（或裸域 / /v1）'
+          ? 'https://api.example.com/v1/videos（或裸域 / /v1，代码自动补全）'
           : 'https://api.example.com/v1';
       // issue #6：写回基底 = updateSettings 现取磁盘最新（不再是挂载时快照）；persist 只负责把返回的新值同步进本地快照
       const persist = (next) => setS(next);
@@ -26235,6 +26799,7 @@ const DIRECTOR_KEY_HELP = [
       'identity-swap': ['M4 9l3-4h10l3 4v6l-3 4H7l-3-4z', 'M8 10h8l-2-2M16 14H8l2 2'],
       'slice-of-life': ['M4 9l3-4h10l3 4v6l-3 4H7l-3-4z', 'M7 15c2-3 8-3 10 0'],
       'xianxia-cultivation': ['M4 9l3-4h10l3 4v6l-3 4H7l-3-4z', 'M12 7v10M9 10l3-3 3 3M9 14l3 3 3-3'],
+      'high-martial': ['M4 9l3-4h10l3 4v6l-3 4H7l-3-4z', 'M5 16h3v-3h3V10h3V7h5'],
       'wealthy-romance': ['M4 9l3-4h10l3 4v6l-3 4H7l-3-4z', 'M12 15l-3-3a2 2 0 013-3 2 2 0 013 3z'],
       'broken-mirror-reunion': ['M4 9l3-4h10l3 4v6l-3 4H7l-3-4z', 'M12 7v4M12 14v3M8 12h2M14 12h2'],
       'action-mission': ['M4 9l3-4h10l3 4v6l-3 4H7l-3-4z', 'M7 17l10-10M15 7h2v2'],
@@ -27891,17 +28456,17 @@ const DIRECTOR_KEY_HELP = [
           // IC-04：参考图上传三件套的纯函数出口（供 scripts/test-image-upload.mjs 直接断言）
           window.__DSH_IC_IMGREF__ = { rawImageDims, sniffImageEncoding, registerReferenceAsset };
           // IC-03：视频厂商识别/前缀归一化的纯函数出口（供 scripts/test-vendor-detect.mjs 直接断言）
-          window.__DSH_IC_VENDOR__ = { detectVideoVendor, gatewayPrefixFor, wanEndpoints, vendorBase, VIDEO_REF_CAPS, needsSimpleMediaRetry, buildSimpleMediaRetryBody, wanTaskIdOf, wanStatusOf, wanPollState, buildSanbaoVideoBody, sanbaoTaskIdOf, sanbaoPollState, needsSanbaoMediaRetry, retryableDownloadError, downloadVideoWithRetry, SANBAO_DOWNLOAD_RETRY_MS, SANBAO_DOWNLOAD_RETRY_STEP_MS, buildSanbaoImageBody, sanbaoImageResultOf, sanbaoImagePollState, bibleStyleAnchor, build6789VideoBody, api6789SizeOf, api6789ImageCap, api6789TaskIdOf, api6789StatusOf, api6789VideoUrlOf, api6789ErrorOf, api6789PollState, needs6789MediaHint };
+          window.__DSH_IC_VENDOR__ = { detectVideoVendor, gatewayPrefixFor, wanEndpoints, vendorBase, apiVideo, VIDEO_REF_CAPS, videoRefCapsFor, seedanceAudioRefItems, seedanceVideoRefItems, minimaxV2VideoRefItems, wanVideoRefMedia, videoMediaNote, needsSimpleMediaRetry, buildSimpleMediaRetryBody, wanTaskIdOf, wanStatusOf, wanPollState, buildSanbaoVideoBody, sanbaoTaskIdOf, sanbaoPollState, needsSanbaoMediaRetry, retryableDownloadError, downloadVideoWithRetry, SANBAO_DOWNLOAD_RETRY_MS, SANBAO_DOWNLOAD_RETRY_STEP_MS, buildSanbaoImageBody, sanbaoImageResultOf, sanbaoImagePollState, bibleStyleAnchor, build6789VideoBody, api6789SizeOf, api6789ImageCap, api6789TaskIdOf, api6789StatusOf, api6789VideoUrlOf, api6789ErrorOf, api6789PollState, needs6789MediaHint };
           // 按镜头切段（分段生成本身就是最容易出错的地方）：规划器 + 强弱模型分流 + 节点段区间解析
           // 供 scripts/test-segment-plan.mjs 直接断言
-          window.__DSH_IC_SEGMENT__ = { planShotSegments, isCutPoint, segmentNeedsHardFrame, videoSegmentOf, shotContinuityPlan, detectCombatScene, shotIsCombat, combatContractAddendum, combatCausalityText, validateCombatGeometry, COMBAT_ACTION_LEXICON };
+          window.__DSH_IC_SEGMENT__ = { planShotSegments, isCutPoint, segmentNeedsHardFrame, videoSegmentOf, shotContinuityPlan, detectCombatScene, shotIsCombat, combatContractAddendum, combatCausalityText, validateCombatGeometry, COMBAT_ACTION_LEXICON, detectMovementScene, movementContractAddendum, MOVEMENT_ACTION_LEXICON };
           // 自定义供应商（AI 适配器）客户端接线：模型扁平化/解析/缓存注入（回归测试用）
           window.__DSH_IC_PROVIDERS__ = {
             refreshCustomProviders, flattenImageModels, flattenVideoModels, resolveImageModelCfg, resolveVideoModelCfg,
             setCacheForTest: (v) => { customProviderCache = v || { providers: [], image: [], video: [] }; },
             getCache: () => customProviderCache,
           };
-          window.__DSH_IC_STORYBOARD_PROMPT__ = { buildStoryboardVideoPrompt };
+          window.__DSH_IC_STORYBOARD_PROMPT__ = { buildStoryboardVideoPrompt, buildStructuredVideoPrompt };
           // 视频请求组装（0.20.2）：run 与「请求预览」的单一事实源——
           // assembleVideoRequest（组装+校验门）/ previewVideoInputs（预览轻量 inputs）/ videoRequestContext（决策基座）
           // 供 scripts/test-submission-log.mjs 断言 p 逐字一致与 warnings 三条逐一触发

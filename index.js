@@ -227,7 +227,12 @@ async function resolveAssetRefsToImages(projectId, ids, notes) {
 
 /** 自定义供应商适配器：按 assetId 读取宿主资产字节（SQL / JSON 两种存储都支持）。
  *  只给适配器读参考图/首尾帧/音频；找不到返回 null，超大文件直接拒绝（64MB 上限）。 */
-/** JSON 存储模式：按 id 精确查一条资产（不经过列表 50 条分页上限）。 */
+function dataRoot() {
+  const r = readIcConfig().dataRoot;
+  return (typeof r === 'string' && r.trim()) ? path.resolve(r.trim()) : null;
+}
+
+/** JSON 存储模式：按 id 精确查一条资产（不经过列表分页上限）。 */
 function jsonAssetById(id) {
   const root = dataRoot();
   if (!root) return null;
@@ -244,6 +249,7 @@ function jsonAssetById(id) {
   return null;
 }
 
+/** 自定义供应商适配器：按 assetId 读取宿主资产字节（SQL / JSON 两种存储都支持）。 */
 async function readProviderAsset(assetId) {
   const id = String(assetId || '');
   if (!id) return null;
@@ -264,11 +270,6 @@ async function readProviderAsset(assetId) {
   if (!st.isFile()) return null;
   if (st.size > 64 * 1024 * 1024) throw new Error('适配器参考素材 ' + id + ' 超过 64MB 上限');
   return { data: readFileSync(abs), mimeType: rec.mime || 'application/octet-stream', name: rec.name || id };
-}
-
-function dataRoot() {
-  const r = readIcConfig().dataRoot;
-  return (typeof r === 'string' && r.trim()) ? path.resolve(r.trim()) : null;
 }
 
 // ============================================================
@@ -308,6 +309,36 @@ function writeDataRootMeta(meta) {
     renameSync(tmp, f);
   } catch { /* 清单写失败不影响主存储 */ }
 }
+// ============================================================
+// 台词归一（Host 侧唯一入口，与 client.js dlgList 字面同构）
+//   shots[].dialogue 在历史数据/模型输出里可能是：
+//   ① [{role,line}] ② "角色：台词" 字符串 ③ 字符串数组 ④ null
+//   直接当数组用会崩渲染/崩提示词拼接，所以任何读取都必须过这里。
+// ============================================================
+function dlgListHost(sh) {
+  const raw = sh && typeof sh === 'object' ? sh.dialogue : sh;
+  if (raw == null || raw === '') return [];
+  const one = (x) => {
+    if (x == null) return null;
+    if (typeof x === 'string') {
+      const s2 = String(x).trim();
+      if (!s2) return null;
+      const m = /^([^：:]{1,24})[：:]\s*([\s\S]*)$/.exec(s2);
+      return m ? { role: m[1].trim(), line: m[2].trim() } : { role: '', line: s2 };
+    }
+    if (typeof x === 'object') {
+      const role = String(x.role == null ? '' : x.role).trim();
+      const line = String(x.line == null ? (x.text == null ? '' : x.text) : x.line).trim();
+      return (role || line) ? { role, line } : null;
+    }
+    return null;
+  };
+  const arr = Array.isArray(raw) ? raw : String(raw).split(/[；;\n]+/);
+  const out = [];
+  for (const x of arr) { const it = one(x); if (it) out.push(it); }
+  return out;
+}
+
 function sanitizeFolderName(name) {
   const s = String(name || '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 60)
     .replace(/[.\s]+$/, ''); // Windows 尾随点/空格会被文件系统吞掉；纯 ".." 会让 path.join 上跳一级
@@ -2340,9 +2371,7 @@ function canvasWriteNode(args) {
           scene: String((s && s.scene) || ''),
           props: Array.isArray(s && s.props) ? s.props.map(String) : [],
           duration: Number(s && s.duration) || 5,
-          dialogue: Array.isArray(s && s.dialogue)
-            ? s.dialogue.slice(0, 6).map((d) => ({ role: String(d && d.role || '').trim().slice(0, 24), line: String(d && d.line || '').trim().slice(0, 200) })).filter((d) => d.role && d.line)
-            : [],
+          dialogue: dlgListHost(s).slice(0, 6).map((d) => ({ role: String(d.role || '').trim().slice(0, 24), line: String(d.line || '').trim().slice(0, 200) })).filter((d) => d.role && d.line),
           sfx: String((s && s.sfx) || '').trim().slice(0, 120),
           // 分镜新四字段（动作节拍/机位三件套/特效/负向词）必须透传：对话侧改 shots 时
           // 不带这些字段才允许被默认清空；带了就保留——否则特效演绎镜落库即退化为纯 visual/motion。
@@ -3121,7 +3150,7 @@ function storyboardConsistencyWarnings(bible, shots, extraNames) {
   // 拼接同 shots 数组内全部对白文本；shots 无 dialogue 字段（旧数据）时按「无对白可查」自然不跳过。
   let dialogueAll = '';
   for (const sh of shots || []) {
-    for (const d of ((sh && sh.dialogue) || [])) dialogueAll += ' ' + String((d && d.line) || '');
+    for (const d of dlgListHost(sh)) dialogueAll += ' ' + String((d && d.line) || '');
   }
   const check = (title, kind, name, entity) => {
     const q = String(name || '').trim().toLowerCase();
@@ -3190,9 +3219,7 @@ async function canvasNodeStatus(args) {
       scene: String((s && s.scene) || '').slice(0, 100),
       props: Array.isArray(s && s.props) ? s.props.map(String) : [],
       // 台词标注：声音参考提取/对话侧对白定位的数据源
-      dialogue: Array.isArray(s && s.dialogue)
-        ? s.dialogue.slice(0, 6).map((d) => ({ role: String(d && d.role || '').slice(0, 24), line: String(d && d.line || '').slice(0, 200) }))
-        : [],
+      dialogue: dlgListHost(s).slice(0, 6).map((d) => ({ role: String(d.role || '').slice(0, 24), line: String(d.line || '').slice(0, 200) })),
       // 音效/环境音：声音设计提示，随镜头透出给对话侧与视频提示词
       sfx: String((s && s.sfx) || '').slice(0, 120),
       // 分镜衔接（分段生成的接戏依据）：接点尾态/运镜延续/起始态/段落类型——对话侧改写 shots 时必须一起带回
@@ -3287,7 +3314,7 @@ async function canvasNodeStatus(args) {
   };
 }
 /** 可被 canvas_update_node 修改的节点字段白名单（结构字段 id/type/x/y/w/h/data 一律不可写）。 */
-const NODE_PATCH_FIELDS = ['prompt', 'idea', 'output', 'text', 'script', 'requirement', 'label', 'ratio', 'size', 'duration', 'resolution', 'frameMode', 'count', 'imageModel', 'videoModel', 'model', 'cont', 'targetDuration', 'combatMode', 'assetId'];
+const NODE_PATCH_FIELDS = ['prompt', 'idea', 'output', 'text', 'script', 'requirement', 'label', 'ratio', 'size', 'duration', 'resolution', 'frameMode', 'count', 'imageModel', 'videoModel', 'model', 'cont', 'targetDuration', 'combatMode', 'movementMode', 'assetId'];
 /** 更新已有节点的字段：对话侧"改提示词 / 改参数"的唯一入口（此前只能删节点重建）。 */
 function canvasUpdateNode(args) {
   const pid = String((args && args.projectId) || '');
@@ -3324,6 +3351,9 @@ function canvasUpdateNode(args) {
     } else if (k === 'combatMode') {
       // 打斗判定三态覆盖：auto=按场检测（缺省）/ on=本场强制按打斗注入 / off=强制不注入
       v = ['auto', 'on', 'off'].includes(String(v).toLowerCase()) ? String(v).toLowerCase() : 'auto';
+    } else if (k === 'movementMode') {
+      // 移动/追逐判定三态覆盖：auto=按场检测（缺省）/ on=本场强制按移动注入 / off=强制不注入
+      v = ['auto', 'on', 'off'].includes(String(v).toLowerCase()) ? String(v).toLowerCase() : 'auto';
     } else if (k === 'assetId') {
       v = String(v == null ? '' : v).trim() || null;
     } else {
@@ -3347,6 +3377,8 @@ function canvasUpdateNode(args) {
     arr = arr.map((sh, i) => {
       if (!sh || typeof sh !== 'object') return sh;
       const out = { ...sh };
+      // 台词落库即归一：外部写入（MCP/旧版本/模型输出）传字符串也不再让渲染层 `.map` 崩
+      out.dialogue = dlgListHost(out);
       const segRaw = String(out.seg || '').trim().toLowerCase();
       out.seg = SEG_NORM[segRaw] || (SEG_OK.has(segRaw) ? segRaw : '');
       const old = oldShots[i] || {};
@@ -3529,19 +3561,19 @@ async function canvasDelete(args) {
 }
 
 /** 与客户端一致的端口表（连线校验用）。image / video 是合并类型（旧生成/资产节点归一到这里）：
- *  image 输入 prompt+ref、输出 out；video 输入 prompt+frame+ref、输出 out/tailpick/last。 */
+ *  image 输入 prompt+ref、输出 out；video 输入 prompt+frame+ref+vref、输出 out/tailpick/last。 */
 const PORT_TABLE = {
   'text': { inputs: [], outputs: [{ id: 'out', kind: 'text' }] },
   'shot': { inputs: [{ id: 'char', kind: 'image' }, { id: 'scene', kind: 'image' }, { id: 'prop', kind: 'image' }], outputs: [{ id: 'visual', kind: 'text' }, { id: 'motion', kind: 'text' }] },
   'script': { inputs: [], outputs: [{ id: 'out', kind: 'text' }] },
   'storyboard': { inputs: [{ id: 'prev', kind: 'text' }, { id: 'script', kind: 'text' }], outputs: [{ id: 'out', kind: 'text' }, { id: 'tail', kind: 'text' }] },
   'image': { inputs: [{ id: 'prompt', kind: 'text' }, { id: 'ref', kind: 'image' }], outputs: [{ id: 'out', kind: 'image' }] },
-  'video': { inputs: [{ id: 'prompt', kind: 'text' }, { id: 'frame', kind: 'image' }, { id: 'ref', kind: 'image' }], outputs: [{ id: 'out', kind: 'video' }, { id: 'tailpick', kind: 'image' }, { id: 'last', kind: 'image' }] },
+  'video': { inputs: [{ id: 'prompt', kind: 'text' }, { id: 'frame', kind: 'image' }, { id: 'ref', kind: 'image' }, { id: 'vref', kind: 'video' }], outputs: [{ id: 'out', kind: 'video' }, { id: 'tailpick', kind: 'image' }, { id: 'last', kind: 'image' }] },
   'finalcut': { inputs: [{ id: 'in', kind: 'video' }, { id: 'audio', kind: 'audio' }], outputs: [] },
   'audio': { inputs: [{ id: 'prompt', kind: 'text' }], outputs: [{ id: 'out', kind: 'audio' }] },
   'group': { inputs: [], outputs: [] },
 };
-const MULTI_INPUT_PORTS = new Set(['ref', 'char', 'scene', 'prop', 'audio']);
+const MULTI_INPUT_PORTS = new Set(['ref', 'vref', 'char', 'scene', 'prop', 'audio']);
 /** Agent 改动了项目文档：记一次性信号，让画布在几秒内拉回合并（否则画布上看不到 Agent 的改动）。
  *  canvasId 记录是哪个画布被改（缺省/默认画布 = null），客户端只刷新当前画布。 */
 function markDocChanged(projectId, canvasId) {
@@ -6302,7 +6334,7 @@ export function apply(ctx) {
             additionalProperties: false,
           },
           output: {
-            schema: { type: 'object', properties: { ok: { type: 'boolean' }, text: { type: 'string' }, type: { type: 'string' }, status: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' }, assetId: { type: 'string' }, prompt: { type: 'string' }, ratio: { type: 'string' }, size: { type: 'string' }, duration: { type: 'number' }, resolution: { type: 'string' }, frameMode: { type: 'string' }, imageModel: { type: 'string' }, videoModel: { type: 'string' }, count: { type: 'number' }, targetDuration: { type: 'number', description: '分镜总时长硬约束（秒；缺省 = 自动档）' }, combatMode: { type: 'string', enum: ['auto', 'on', 'off'], description: '打斗判定：auto=按场检测 / on=强制打斗 / off=强制非打斗' }, cont: { type: 'boolean', description: '分镜衔接开关（默认 true）' }, genWarn: { type: 'string' }, chainFrom: { type: 'string' }, seam: { type: 'object', properties: { ok: { type: 'boolean' }, sim: { type: 'number' }, thr: { type: 'number' }, note: { type: 'string' } } }, tailPickAssetId: { type: 'string' }, historyAssetIds: { type: 'array', items: { type: 'string' } }, warnings: { type: 'array', items: { type: 'string' } }, shots: { type: 'array', items: { type: 'object', properties: { index: { type: 'number' }, title: { type: 'string' }, duration: { type: 'number' }, visual: { type: 'string' }, motion: { type: 'string' }, tail: { type: 'string' }, cam: { type: 'string' }, start: { type: 'string' }, seg: { type: 'string' }, characters: { type: 'array', items: { type: 'string' } }, scene: { type: 'string' }, props: { type: 'array', items: { type: 'string' } }, timeBeats: { type: 'array', items: { type: 'string' } }, camera: { type: 'string' }, vfx: { type: 'string' }, negative: { type: 'string' }, attack: { type: 'string' }, reaction: { type: 'string' }, impact: { type: 'string' }, initiative: { type: 'string' }, nextCombat: { type: 'string' } } } } }, required: ['ok', 'text'] },
+            schema: { type: 'object', properties: { ok: { type: 'boolean' }, text: { type: 'string' }, type: { type: 'string' }, status: { type: 'string' }, x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' }, assetId: { type: 'string' }, prompt: { type: 'string' }, ratio: { type: 'string' }, size: { type: 'string' }, duration: { type: 'number' }, resolution: { type: 'string' }, frameMode: { type: 'string' }, imageModel: { type: 'string' }, videoModel: { type: 'string' }, count: { type: 'number' }, targetDuration: { type: 'number', description: '分镜总时长硬约束（秒；缺省 = 自动档）' }, combatMode: { type: 'string', enum: ['auto', 'on', 'off'], description: '打斗判定：auto=按场检测 / on=强制打斗 / off=强制非打斗' }, movementMode: { type: 'string', enum: ['auto', 'on', 'off'], description: '移动判定：auto=按场检测 / on=强制移动 / off=强制非移动' }, cont: { type: 'boolean', description: '分镜衔接开关（默认 true）' }, genWarn: { type: 'string' }, chainFrom: { type: 'string' }, seam: { type: 'object', properties: { ok: { type: 'boolean' }, sim: { type: 'number' }, thr: { type: 'number' }, note: { type: 'string' } } }, tailPickAssetId: { type: 'string' }, historyAssetIds: { type: 'array', items: { type: 'string' } }, warnings: { type: 'array', items: { type: 'string' } }, shots: { type: 'array', items: { type: 'object', properties: { index: { type: 'number' }, title: { type: 'string' }, duration: { type: 'number' }, visual: { type: 'string' }, motion: { type: 'string' }, tail: { type: 'string' }, cam: { type: 'string' }, start: { type: 'string' }, seg: { type: 'string' }, characters: { type: 'array', items: { type: 'string' } }, scene: { type: 'string' }, props: { type: 'array', items: { type: 'string' } }, timeBeats: { type: 'array', items: { type: 'string' } }, camera: { type: 'string' }, vfx: { type: 'string' }, negative: { type: 'string' }, attack: { type: 'string' }, reaction: { type: 'string' }, impact: { type: 'string' }, initiative: { type: 'string' }, nextCombat: { type: 'string' } } } } }, required: ['ok', 'text'] },
             render: (args, value) => [{ type: 'text', text: String(value.text || '') }],
           },
           timeoutMs: 30000,
@@ -6321,7 +6353,7 @@ export function apply(ctx) {
             if (shots.length) {
               lines.push('镜头清单（' + shots.length + ' 镜，总时长 ' + shots.reduce((a, x) => a + (Number(x.duration) || 0), 0) + 's）——视频提示词的镜头序列以此为准:');
               shots.forEach((sh) => {
-                const dl = (sh.dialogue || []).map((d) => d.role + '：' + d.line).join('；');
+                const dl = dlgListHost(sh).map((d) => (d.role ? d.role + '：' : '') + d.line).join('；');
                 lines.push(sh.index + '. ' + sh.title + '（' + sh.duration + 's）' + (sh.seg ? '[' + sh.seg + '] ' : '') + '角色:' + (sh.characters.join('/') || '-') + '｜场景:' + (sh.scene || '-') + '｜道具:' + (sh.props.join('/') || '-')
                   + '\n   画面: ' + sh.visual + '\n   动作: ' + sh.motion
                   + (sh.tail ? '\n   接点尾态(应写进下一镜起始态): ' + sh.tail : '')
@@ -7478,8 +7510,9 @@ export function apply(ctx) {
               genres: { type: 'array', items: { type: 'string' }, description: '可选：临时覆盖题材 id 数组（叙事题材与行业题材都可）' },
               form: { type: 'string', description: '可选：临时覆盖规格 id' },
               look: { type: 'string', description: '可选：临时覆盖影调 id；传空串表示跟随导演' },
-              sceneText: { type: 'string', description: '可选（仅 kind=storyboard 有意义）：本场剧本文本——战斗注入按场检测用，命中打斗才带「打斗节奏」卡；不传则不判定、绝不由题材猜测' },
+              sceneText: { type: 'string', description: '可选（仅 kind=storyboard/prompt 有意义）：本场剧本文本——战斗/移动注入按场检测用，命中打斗才带「打斗节奏」卡、命中轻功/墙跑/追逐才带「身法与追逐节奏」卡；不传则不判定、绝不由题材猜测' },
               combatMode: { type: 'string', enum: ['auto', 'on', 'off'], description: '可选：打斗判定覆盖——auto=按 sceneText 检测（缺省），on=本场强制按打斗注入，off=强制不注入' },
+              movementMode: { type: 'string', enum: ['auto', 'on', 'off'], description: '可选：移动/追逐判定覆盖——auto=按 sceneText 检测（缺省），on=本场强制按移动注入，off=强制不注入' },
               set: { type: 'boolean', description: '可选：true = 把本次生效的配置写进项目（之后画布自生成也用同一套）' },
             },
             required: ['projectId'],
@@ -7506,7 +7539,13 @@ export function apply(ctx) {
             }
             const built = await buildSkillPack({
               kind, profile: merged, hereDir: HERE, zh: true,
-              ...(kind === 'storyboard' && args.combatMode !== undefined ? { sceneText: String(args.sceneText || ''), combatMode: String(args.combatMode || 'auto') } : {}),
+              ...((kind === 'storyboard' || kind === 'prompt') && (args.combatMode !== undefined || args.movementMode !== undefined || args.sceneText !== undefined)
+                ? {
+                    sceneText: String(args.sceneText || ''),
+                    combatMode: String(args.combatMode || 'auto'),
+                    movementMode: String(args.movementMode || 'auto'),
+                  }
+                : {}),
             });
             if (args.set) {
               doc.skillProfile = merged;

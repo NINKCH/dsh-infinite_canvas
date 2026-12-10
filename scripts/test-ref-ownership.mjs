@@ -60,6 +60,7 @@ const pure = new Function('catLabel', 'effLang', pureBody + `
 // collectRefs / resolveMentionBundle 依赖 S、资产库与资产读取：用桩跑真实源码
 const collSrc = [
   'const GENERAL_PID = "general";',
+  grab('videoRefUrlList'),
   grab('orderedRefEdgeIds'),
   grab('resolveMentionBundle'),
   grab('collectRefs'),
@@ -77,6 +78,7 @@ const assets = {};
 for (let i = 1; i <= 6; i++) assets['a' + i] = { id: 'a' + i, kind: 'image', name: '图' + i, category: 'general', createdAt: i };
 for (let i = 1; i <= 5; i++) assets['m' + i] = { id: 'm' + i, kind: 'image', name: '角色-陈拾 多视图 ' + i, entity: '陈拾', category: 'character', createdAt: 100 + i };
 assets.voice1 = { id: 'voice1', kind: 'audio', name: '角色-陈拾 声音', entity: '陈拾', category: 'general', createdAt: 200 };
+assets.vidref = { id: 'vidref', kind: 'video', name: '动作参考', category: 'general', createdAt: 300 };
 
 const S = { activeId: 'p1', graph: { nodes: {}, edges: [] } };
 for (let i = 1; i <= 6; i++) S.graph.nodes['img' + i] = { id: 'img' + i, type: 'image', data: { assetId: 'a' + i } };
@@ -87,6 +89,10 @@ for (let i = 1; i <= 6; i++) {
 // 干扰连线：prompt 口不算参考图
 S.graph.nodes.sb = { id: 'sb', type: 'storyboard', data: {} };
 S.graph.edges.push({ id: 'ep', fromNode: 'sb', fromPort: 'out', toNode: 'vid', toPort: 'prompt' });
+// 视频参考：vref 连线（本地视频资产）+ 节点上的公网 URL 文本
+S.graph.nodes.vsrc = { id: 'vsrc', type: 'video', data: { assetId: 'vidref' } };
+S.graph.edges.push({ id: 'ev1', fromNode: 'vsrc', fromPort: 'out', toNode: 'vid', toPort: 'vref' });
+S.graph.nodes.vid.data.videoRefUrls = 'https://cdn.example.com/a.mp4\nnot-a-url https://cdn.example.com/b.mp4';
 
 const lib = Object.values(assets);
 const collect = new Function('S', 'idbGet', 'assetBlob', 'idbByProject', 'parseMentions', 'matchBibleEntity', 'assetBelongsToEntity', 'servedAssetId',
@@ -108,6 +114,9 @@ ok(!refIds.some((id) => id.startsWith('m')), '资产库里该实体名下的其�
 ok(out.refs.every((r) => r.source === 'wired'), '参考图来源必须是 wired（连线），出现非连线来源');
 eq(out.entities.map((e) => e.name), ['陈拾', '褶皱巷'], '@引用仍要解析出命中实体（供文字设定注入）');
 eq(out.audioBlobs.map((a) => a.assetId), ['voice1'], '声音参考资产仍按实体匹配（audioBlobs，与图片参考图分开）');
+eq(out.videoBlobs.map((v) => v.assetId), ['vidref'], 'vref 连线必须采集为 videoBlobs（不混入图片参考图）');
+eq(out.videoUrls, ['https://cdn.example.com/a.mp4', 'https://cdn.example.com/b.mp4'], '参考视频公网 URL 应支持多行文本并过滤非 http(s) 项');
+eq(out.refs.length, 6, 'vref 连线不得增加图片参考图数量');
 
 // 告警/上限口径：告警基于同一份真实列表 → 6 张，绝不报超限（厂商上限 8）
 {
