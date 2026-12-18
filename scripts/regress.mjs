@@ -152,6 +152,7 @@ const SUITE = [
   { name: 'test-changelog.mjs', desc: 'IC-07 CHANGELOG 结构 / 版本号未定 / CAS 条目不越界' },
   // --- 网络与条件用例 ---
   { name: 'test-image-proxy.mjs', desc: '图片 API 代理（CORS 规避）' },
+  { name: 'test-provider-timeout.mjs', desc: '供应商请求超时：图片/视频 timeoutMs 配置 / 回退夹取 / 全路径透传' },
   { name: 'test-update.mjs', desc: '更新检查（打真实 npm registry，需网络）', conditional: '需要网络访问 registry.npmjs.org', partialSkip: true },
   { name: 'test-real-project.mjs', desc: '真实项目数据定向验证', conditional: '需要 D:/data/canvas-data/canvas.db（或 DSH_IC_DATA_ROOT）' },
   { name: 'test-real-project-graph.mjs', desc: '真实项目图结构验证', conditional: '需要 D:/data/canvas-data/canvas.db 且含目标项目' },

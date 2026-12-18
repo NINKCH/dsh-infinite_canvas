@@ -29,10 +29,16 @@ ok(/await fetchProxyForward\(payload\)/.test(hostSrc), 'fetch-proxy 路由未调
 
 const mod = await import(pathToFileURL(path.join(ROOT, 'index.js')).href);
 const I = mod._internals;
+let proxyRouteHandler = null;
 mod.apply({
   effect(fn) { fn(); return () => {}; },
   get: () => undefined,
-  webServer: { register: () => () => {} },
+  webServer: {
+    register(route) {
+      if (route && /\/api\/fetch-proxy$/.test(String(route.path || ''))) proxyRouteHandler = route.handler;
+      return () => {};
+    },
+  },
   tools: { register: () => () => {} },
 });
 
@@ -88,6 +94,29 @@ try {
     timedOut = e && (e.name === 'TimeoutError' || /timeout|aborted/i.test(String((e && e.message) || e)));
   }
   ok(timedOut, '挂死上游未触发代理超时');
+
+  // 4b) 路由层 504 文案必须带「当前超时值 + 去哪里调大」（issue #12）
+  ok(typeof proxyRouteHandler === 'function', '未捕获 /api/fetch-proxy 路由 handler');
+  if (typeof proxyRouteHandler === 'function') {
+    const req = (async function* () {
+      yield Buffer.from(JSON.stringify({ url: base + '/hang', timeoutMs: 300 }));
+    })();
+    req.method = 'POST';
+    let status = 0;
+    const resHeaders = {};
+    let ended = null;
+    const res = {
+      get statusCode() { return status; },
+      set statusCode(v) { status = v; },
+      setHeader(k, v) { resHeaders[String(k).toLowerCase()] = v; },
+      end(b) { ended = b; },
+    };
+    await proxyRouteHandler(req, res);
+    const bodyText = String(ended || '');
+    ok(status === 504, '/api/fetch-proxy 超时状态码应为 504，实际 ' + status);
+    ok(/图片接口代理超时/.test(bodyText) && /300\s*ms/.test(bodyText) && /请求超时/.test(bodyText),
+      '/api/fetch-proxy 超时文案未包含当前超时值/配置入口：' + bodyText.slice(0, 240));
+  }
 
   // 5) 非法 url 拒绝
   let badUrl = false;

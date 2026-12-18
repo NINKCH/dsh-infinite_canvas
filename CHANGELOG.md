@@ -6,6 +6,18 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+### Added
+- **Vendor-level request timeout for image and video providers.** Image and video provider cards now expose a `Request timeout (ms)` field (default 120000 ms, allowed 10000–1800000 ms).
+
+### Fixed
+- **Long image/video generations no longer fail at the hard-coded 120s proxy timeout when users need more time.** Every built-in image path (generations/edits/Compshare/Sanbao) and every video vendor plus its fallbacks now honor the configured provider `timeoutMs`. Proxy timeout errors show the active timeout value and point to the setting.
+
+### Changed
+- **Image/video/TTS timeouts share one normalization helper.** Empty or invalid values fall back to 120000 ms; values are clamped to 10000–1800000 ms. Task polling queries and file downloads keep their independent timeouts.
+
+### Internal
+- Added `test-provider-timeout.mjs`; extended `test-image-proxy.mjs` (proxy timeout message), `test-panel-layout.mjs` (image/video timeout field) and `test-image-edit-size.mjs` (extracted helper dependency).
+
 ## [0.21.6] — 2026-12-10
 
 ### Fixed

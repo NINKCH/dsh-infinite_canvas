@@ -1713,6 +1713,7 @@ function revealCanvasInRight() {
       'stoppedTaskKept': '视频任务 id 已保留，可凭 id 回查结果',
       'stoppedToast': '已手动停止生成',
       'apiTimeout': '请求超时（毫秒）',
+      'apiTimeoutHint': '仅影响生成/提交接口的单次 HTTP 请求（毫秒）：默认 120000（2 分钟），可填 10000–1800000（10 秒–30 分钟）；任务轮询查询与文件下载使用独立超时。',
       'uploadFailed': '导入失败',
       'syncFailed': '与 Host 同步失败',
       'dataRootBrowse': '浏览选择目录',
@@ -3088,6 +3089,7 @@ function revealCanvasInRight() {
       'stoppedTaskKept': 'video task id kept for lookup',
       'stoppedToast': 'Generation stopped',
       'apiTimeout': 'Request timeout (ms)',
+      'apiTimeoutHint': 'Single HTTP request timeout for generation/submission calls, in ms. Default 120000 (2 min), allowed 10000–1800000 (10 s–30 min). Task polling queries and file downloads use their own timeouts.',
       'uploadFailed': 'Import failed',
       'syncFailed': 'Failed to sync with Host',
       'dataRootBrowse': 'Browse for folder',
@@ -4577,7 +4579,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       if (!out.imageProviders.length && !out.imageApis?.length && s.imageApi && s.imageApi.baseUrl) {
         out.imageProviders = [{
           id: 'legacy-image', name: T('defaultImageCfg'),
-          baseUrl: s.imageApi.baseUrl || '', apiKey: s.imageApi.apiKey || '',
+          baseUrl: s.imageApi.baseUrl || '', apiKey: s.imageApi.apiKey || '', timeoutMs: s.imageApi.timeoutMs || '',
           mode: s.imageApi.mode || 'generations', models: [{ id: 'legacy-image-m', model: s.imageApi.model || '' }],
         }];
         out.imageStar = 'legacy-image|legacy-image-m';
@@ -4585,7 +4587,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       if (!out.videoProviders.length && !out.videoApis?.length && s.videoApi && s.videoApi.url) {
         out.videoProviders = [{
           id: 'legacy-video', name: T('defaultVideoCfg'),
-          url: s.videoApi.url || '', apiKey: s.videoApi.apiKey || '',
+          url: s.videoApi.url || '', apiKey: s.videoApi.apiKey || '', timeoutMs: s.videoApi.timeoutMs || '',
           models: [{ id: 'legacy-video-m', model: s.videoApi.model || '' }],
         }];
         out.videoStar = 'legacy-video|legacy-video-m';
@@ -4595,7 +4597,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       if (!out.imageProviders.length && Array.isArray(s.imageApis) && s.imageApis.length) {
         out.imageProviders = s.imageApis.map((cfg) => ({
           id: 'p_' + cfg.id, name: cfg.name || T('defaultImageCfg'),
-          baseUrl: cfg.baseUrl || '', apiKey: cfg.apiKey || '', extra: cfg.extra || '',
+          baseUrl: cfg.baseUrl || '', apiKey: cfg.apiKey || '', timeoutMs: cfg.timeoutMs || '', extra: cfg.extra || '',
           size: cfg.size || '', responseFormat: cfg.responseFormat || '', mode: cfg.mode || 'generations',
           models: [{ id: 'm_' + cfg.id, model: cfg.model || '' }],
         }));
@@ -4606,7 +4608,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
       if (!out.videoProviders.length && Array.isArray(s.videoApis) && s.videoApis.length) {
         out.videoProviders = s.videoApis.map((cfg) => ({
           id: 'p_' + cfg.id, name: cfg.name || T('defaultVideoCfg'),
-          url: cfg.url || '', apiKey: cfg.apiKey || '', extra: cfg.extra || '',
+          url: cfg.url || '', apiKey: cfg.apiKey || '', timeoutMs: cfg.timeoutMs || '', extra: cfg.extra || '',
           outputFormat: cfg.outputFormat || '', generateAudio: cfg.generateAudio, protocol: cfg.protocol || 'generic', watermark: cfg.watermark,
           models: [{ id: 'm_' + cfg.id, model: cfg.model || '' }],
         }));
@@ -4699,7 +4701,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
           // viaImageGen/imageGenProvider 必须透传：生成侧靠它路由到 dsh-image-gen 的 /studio；
           // 丢字段 → useBridge 判 false → 走 apiImage → baseUrl 空 → 「未配置图片 API」（桥接必炸）
           const via = !!(p.viaImageGen || m.viaImageGen);
-          out.push({ ref: p.id + '|' + m.id, providerId: p.id, providerName: p.name || p.id, modelId: m.id, model: String(m.model).trim(), baseUrl: p.baseUrl || '', apiKey: p.apiKey || '', extra: p.extra || '', size: p.size || '', responseFormat: p.responseFormat || '', mode: p.mode || 'generations', ...(via ? { viaImageGen: true, imageGenProvider: m.viaImageGen || p.imageGenProvider || '' } : {}) });
+          out.push({ ref: p.id + '|' + m.id, providerId: p.id, providerName: p.name || p.id, modelId: m.id, model: String(m.model).trim(), baseUrl: p.baseUrl || '', apiKey: p.apiKey || '', timeoutMs: p.timeoutMs || '', extra: p.extra || '', size: p.size || '', responseFormat: p.responseFormat || '', mode: p.mode || 'generations', ...(via ? { viaImageGen: true, imageGenProvider: m.viaImageGen || p.imageGenProvider || '' } : {}) });
         }
       }
       for (const item of (customProviderCache.image || [])) out.push(item);
@@ -4711,7 +4713,7 @@ body[data-ds-dark-theme] .dshic-pick-item.is-on{background:color-mix(in srgb,var
         for (const m of (p.models || [])) {
           if (!m || !m.id || !String(m.model || '').trim()) continue;
           // vendor 必须带出去：否则「显式选了厂商」在请求侧丢失，只能靠模型名/URL 猜协议（曾把万相误判成 Seedance）
-          out.push({ ref: p.id + '|' + m.id, providerId: p.id, providerName: p.name || p.id, modelId: m.id, model: String(m.model).trim(), url: p.url || '', apiKey: p.apiKey || '', extra: p.extra || '', outputFormat: p.outputFormat || '', generateAudio: p.generateAudio, protocol: p.protocol || 'generic', watermark: p.watermark, vendor: p.vendor || '' });
+          out.push({ ref: p.id + '|' + m.id, providerId: p.id, providerName: p.name || p.id, modelId: m.id, model: String(m.model).trim(), url: p.url || '', apiKey: p.apiKey || '', timeoutMs: p.timeoutMs || '', extra: p.extra || '', outputFormat: p.outputFormat || '', generateAudio: p.generateAudio, protocol: p.protocol || 'generic', watermark: p.watermark, vendor: p.vendor || '' });
         }
       }
       for (const item of (customProviderCache.video || [])) out.push(item);
@@ -7523,6 +7525,16 @@ function queueThumb(assetId) {
     /** 外部 API 请求统一经 Host 代理（图片/视频/音频网关都走这里）：浏览器直连第三方接口会被
      *  CORS 拦截（带 Authorization 的 POST 触发预检，网关不返回 CORS 头 → TypeError: Failed to fetch）。
      *  返回 { ok, status, contentType, text, blob }。 */
+    // 供应商级请求超时（issue #12）：单次生成/提交 HTTP 请求。空/非法回退 120s；范围夹取 10s–30min。
+    // 轮询查询与文件下载各自使用独立超时，不读取该配置。
+    const API_TIMEOUT_DEFAULT_MS = 120000;
+    const API_TIMEOUT_MIN_MS = 10000;
+    const API_TIMEOUT_MAX_MS = 1800000;
+    function providerTimeoutMs(s, fallback = API_TIMEOUT_DEFAULT_MS) {
+      const v = Number(s && s.timeoutMs);
+      if (!Number.isFinite(v) || v <= 0) return fallback;
+      return Math.max(API_TIMEOUT_MIN_MS, Math.min(API_TIMEOUT_MAX_MS, Math.round(v)));
+    }
     async function fetchViaProxy(url, { method = 'POST', headers = {}, body = null, bodyRaw = null, bodyContentType = '', timeoutMs = 120000, label = '请求' } = {}) {
       const payload = { url, method, headers, timeoutMs };
       if (bodyRaw != null) { payload.bodyRaw = bodyRaw; payload.bodyContentType = bodyContentType; }
@@ -7608,14 +7620,14 @@ function queueThumb(assetId) {
         const body = { model: String(cfg.model || 'doubao-tts-2.0'), prompt: input, params };
         let created = null;
         try {
-          created = await fetchViaProxy(base + '/v1/media/generate', { headers: ttsAuthHeaders(cfg), body, timeoutMs: Number(cfg.timeoutMs) > 0 ? Number(cfg.timeoutMs) : 120000, label: 'TTS 创建任务' });
+          created = await fetchViaProxy(base + '/v1/media/generate', { headers: ttsAuthHeaders(cfg), body, timeoutMs: providerTimeoutMs(cfg), label: 'TTS 创建任务' });
         } catch (e) { throw new Error('TTS 创建任务失败：' + String((e && e.message) || e)); }
         // 站点文档同时出现 voice_id / speaker：400 明确指向音色字段时换名重试一次。
         if (!created.ok && created.status === 400 && params.voice_id && /voice_id|speaker|音色/i.test(String(created.text || ''))) {
           const params2 = { ...params, speaker: params.voice_id };
           delete params2.voice_id;
           try {
-            created = await fetchViaProxy(base + '/v1/media/generate', { headers: ttsAuthHeaders(cfg), body: { ...body, params: params2 }, timeoutMs: Number(cfg.timeoutMs) > 0 ? Number(cfg.timeoutMs) : 120000, label: 'TTS 创建任务(speaker)' });
+            created = await fetchViaProxy(base + '/v1/media/generate', { headers: ttsAuthHeaders(cfg), body: { ...body, params: params2 }, timeoutMs: providerTimeoutMs(cfg), label: 'TTS 创建任务(speaker)' });
           } catch { /* 保留首次错误 */ }
         }
         if (!created.ok) throw new Error('TTS 创建任务 HTTP ' + created.status + '：' + String(created.text || '').slice(0, 300));
@@ -7648,7 +7660,7 @@ function queueThumb(assetId) {
           response_format: o.format || 'mp3',
           ...(o.speechRate !== undefined ? { speed: Math.max(0.25, Math.min(4, 1 + Number(o.speechRate) / 100)) } : {}),
         },
-        timeoutMs: Number(cfg.timeoutMs) > 0 ? Number(cfg.timeoutMs) : 120000,
+        timeoutMs: providerTimeoutMs(cfg),
         label: 'TTS API',
       });
       if (!res.ok) throw new Error('TTS HTTP ' + res.status + '：' + String(res.text || '').slice(0, 200));
@@ -7748,7 +7760,7 @@ function queueThumb(assetId) {
       let sanbaoRoute = s.mode === 'sanbao';
       if (!sanbaoRoute) { try { sanbaoRoute = /(^|\.)sanbaobeauty\.com$/i.test(new URL(base).hostname); } catch { /* URL 异常由后续流程报错 */ } }
       if (sanbaoRoute) return await sanbaoImageTask(prompt, refs, s, opts);
-      const upstreamTimeout = Number(s.timeoutMs) > 0 ? Number(s.timeoutMs) : 120000; // 商汤等同步接口 20s+，默认 120s
+      const upstreamTimeout = providerTimeoutMs(s); // 供应商级请求超时（issue #12）：空/非法回退 120s
       // 参考图编辑模式：multipart 上传到 /images/edits（OpenAI gpt-image-1 兼容）。
       // gpt-image / chatgpt-image / dall-e-2 带参考图时，即使 provider 选了 generations，也必须改走 edits：
       // generations 端点没有标准图输入通道，会静默丢弃参考图（实测 NewAPI 200 但不使用参考图）。
@@ -7941,6 +7953,7 @@ function queueThumb(assetId) {
       base = base.replace(/\/image\/v1$/i, ''); // 粘贴了完整路径前缀也兼容
       if (!base) throw new Error('未配置图片 API 地址（优云智算：https://cp.compshare.cn）');
       const headers = { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + String(s.apiKey || '').trim() };
+      const upstreamTimeout = providerTimeoutMs(s);
       const extra = parseExtraParams(s.extra); // 透传：optimize_prompt / use_context_ir 等任务级字段
       if (o.warn && Array.isArray(refs) && refs.length > 10) o.warn('参考图 ' + refs.length + ' 张超过优云上限 10 张，本次只使用前 10 张');
       // 报错附带实际发出的参数：登记/提交被拒时一眼看到缺什么、值是多少（不再靠猜）
@@ -7956,10 +7969,10 @@ function queueThumb(assetId) {
         }
         return parts.join(' ');
       };
-      const api = async (method, path, body, idem) => {
+      const api = async (method, path, body, idem, waitMs) => {
         const h = { ...headers };
         if (idem) h['Idempotency-Key'] = idem;
-        const r = await fetchViaProxy(base + path, { method, headers: h, ...(body !== undefined ? { body } : {}), timeoutMs: 120000, label: '优云图片 ' + method });
+        const r = await fetchViaProxy(base + path, { method, headers: h, ...(body !== undefined ? { body } : {}), timeoutMs: waitMs == null ? upstreamTimeout : waitMs, label: '优云图片 ' + method });
         if (!r.ok) throw new Error(`优云图片 API ${method} ${path} HTTP ${r.status}：` + r.text.slice(0, 300));
         let j = null; try { j = JSON.parse(r.text); } catch { throw new Error(`优云图片 API ${method} ${path} 响应非 JSON：` + r.text.slice(0, 200)); }
         // 网关业务错误可能 HTTP 200：RetCode≠0 或 {type:'error'} 都算失败
@@ -8022,7 +8035,7 @@ function queueThumb(assetId) {
           try { await api('POST', '/image/v1/tasks/' + encodeURIComponent(tid) + '/cancel', {}); } catch { /* 取消失败不影响中断（积分自动释放） */ }
           throw new Error(T('stoppedNote'));
         }
-        const q = await api('GET', '/image/v1/tasks/' + encodeURIComponent(tid)).catch((e) => { console.warn('[infinite-canvas] 优云图片轮询失败（继续）:', String((e && e.message) || e)); return null; });
+        const q = await api('GET', '/image/v1/tasks/' + encodeURIComponent(tid), undefined, undefined, 60000).catch((e) => { console.warn('[infinite-canvas] 优云图片轮询失败（继续）:', String((e && e.message) || e)); return null; });
         if (!q || !q.task) continue;
         const st = String(q.task.status || '');
         if (st === 'succeeded') {
@@ -8316,7 +8329,7 @@ function queueThumb(assetId) {
       };
       try { const extra = parseExtraParams(s.extra); if (extra) Object.assign(body, extra); } catch (e) { throw new Error('视频 API 扩展参数配置有误：' + ((e && e.message) || e)); }
       body.ratio = (frameBlob && !downgrade) ? 'adaptive' : (o.ratio || '16:9');
-      const res = await fetchViaProxy(base, { headers, body, timeoutMs: Number(s.timeoutMs) > 0 ? Number(s.timeoutMs) : 120000, label: 'Seedance 视频 API' });
+      const res = await fetchViaProxy(base, { headers, body, timeoutMs: providerTimeoutMs(s), label: 'Seedance 视频 API' });
       if (!res.ok) throw new Error('Seedance HTTP ' + res.status + '：' + res.text.slice(0, 300));
       const j = JSON.parse(res.text || '{}');
       const taskId = j && j.id;
@@ -8365,7 +8378,7 @@ function queueThumb(assetId) {
           resolution: String(o.resolution || '720p').toLowerCase(),
         },
       };
-      const r1 = await fetchViaProxy(base, { headers, body, timeoutMs: 120000, label: '视频 API(content)' });
+      const r1 = await fetchViaProxy(base, { headers, body, timeoutMs: providerTimeoutMs(s), label: '视频 API(content)' });
       if (!r1.ok) throw new Error('HTTP ' + r1.status + '：' + r1.text.slice(0, 200));
       let j1 = null;
       try { j1 = JSON.parse(r1.text); } catch { /* 非 JSON */ }
@@ -8407,7 +8420,7 @@ function queueThumb(assetId) {
       const hd = String(o.resolution || '720p').toLowerCase().includes('1080');
       const size = hd ? (vertical ? '1080x1920' : '1920x1080') : (vertical ? '720x1280' : '1280x720');
       const body = { model: s.model, prompt, seconds: secs, size };
-      const r1 = await fetchViaProxy(ep, { headers, body, timeoutMs: 120000, label: '视频 API(/v1/videos)' });
+      const r1 = await fetchViaProxy(ep, { headers, body, timeoutMs: providerTimeoutMs(s), label: '视频 API(/v1/videos)' });
       if (!r1.ok) throw new Error('HTTP ' + r1.status + ' @ ' + ep + '：' + r1.text.slice(0, 200));
       let j1 = null;
       try { j1 = JSON.parse(r1.text); } catch { /* 非 JSON */ }
@@ -8648,7 +8661,7 @@ function queueThumb(assetId) {
       const aspect = String(s.size || '').trim() || String(o.ratio || '').trim() || 'auto';
       const body = buildSanbaoImageBody({ model: s.model || '', prompt, aspect_ratio: aspect, quality: 'high' }, { refUrls });
       if (extra) Object.assign(body, extra);
-      const r1 = await fetchViaProxy(base + '/openapi/v1/images', { headers, body, timeoutMs: 120000, label: 'Sanbao 图片提交' });
+      const r1 = await fetchViaProxy(base + '/openapi/v1/images', { headers, body, timeoutMs: providerTimeoutMs(s), label: 'Sanbao 图片提交' });
       if (!r1.ok) throw new Error('Sanbao 图片提交 HTTP ' + r1.status + ' @ ' + base + '：' + r1.text.slice(0, 300));
       let j1 = null; try { j1 = JSON.parse(r1.text); } catch { throw new Error('Sanbao 图片响应非 JSON：' + r1.text.slice(0, 200)); }
       const tid = sanbaoTaskIdOf(j1);
@@ -8917,8 +8930,8 @@ function queueThumb(assetId) {
         if (frameBlob) body.image = await blobToDataUrlScaled(frameBlob);
         mergeExtra(body, s);
         // 端点单复数兼容：2026 起新版官方 provider 用 /v1/videos/*，旧文档为单数 /v1/video/* —— 404 自动回退
-        let r1 = await fetchViaProxy(base + '/v1/videos/' + path, { headers, body, label: 'Kling 提交' });
-        if (r1.status === 404) r1 = await fetchViaProxy(base + '/v1/video/' + path, { headers, body, label: 'Kling 提交(旧端点)' });
+        let r1 = await fetchViaProxy(base + '/v1/videos/' + path, { headers, body, timeoutMs: providerTimeoutMs(s), label: 'Kling 提交' });
+        if (r1.status === 404) r1 = await fetchViaProxy(base + '/v1/video/' + path, { headers, body, timeoutMs: providerTimeoutMs(s), label: 'Kling 提交(旧端点)' });
         if (!r1.ok) throw new Error('Kling 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
         const j1 = JSON.parse(r1.text || '{}');
         const tid = j1 && j1.data && j1.data.task_id;
@@ -8991,7 +9004,7 @@ function queueThumb(assetId) {
             if (exParams && typeof exParams === 'object') body.parameters = { ...body.parameters, ...exParams };
           }
         } catch (e) { throw new Error('万相扩展参数配置有误：' + ((e && e.message) || e)); }
-        const r1 = await fetchViaProxy(ep.submitUrl, { headers, body, label: 'Wan 提交' });
+        const r1 = await fetchViaProxy(ep.submitUrl, { headers, body, timeoutMs: providerTimeoutMs(s), label: 'Wan 提交' });
         if (!r1.ok) throw new Error('Wan 提交 HTTP ' + r1.status + ' @ ' + ep.submitUrl + '：' + r1.text.slice(0, 300));
         let j1 = null; try { j1 = JSON.parse(r1.text); } catch { throw new Error('Wan 响应非 JSON：' + r1.text.slice(0, 200)); }
         const tid = wanTaskIdOf(j1);
@@ -9029,7 +9042,7 @@ function queueThumb(assetId) {
             Object.assign(body, rest);
           }
         } catch (e) { throw new Error('三宝扩展参数配置有误：' + ((e && e.message) || e)); }
-        const submit = (b, label) => fetchViaProxy(base + '/openapi/v1/videos', { headers, body: b, timeoutMs: 120000, label });
+        const submit = (b, label) => fetchViaProxy(base + '/openapi/v1/videos', { headers, body: b, timeoutMs: providerTimeoutMs(s), label });
         let r1 = await submit(body, 'Sanbao 提交');
         // 兜底：图片/素材格式或 URL 类错误 → 用专用 uploadKey 把本地素材传 /uploads/raw 转公网 URL 后重试一次
         // （余额/鉴权/限流/账号限制类错误绝不重试——needsSanbaoMediaRetry 排除）
@@ -9125,7 +9138,7 @@ function queueThumb(assetId) {
         // 幂等键：本次生成固定一个 UUID，网络重试复用（站方文档要求）
         const idem = (globalThis.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('idem-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
         const submitUrl = base + '/v1/videos';
-        const r1 = await fetchViaProxy(submitUrl, { headers: { ...headers, 'Idempotency-Key': idem }, body, timeoutMs: Number(s.timeoutMs) > 0 ? Number(s.timeoutMs) : 120000, label: '6789 提交' });
+        const r1 = await fetchViaProxy(submitUrl, { headers: { ...headers, 'Idempotency-Key': idem }, body, timeoutMs: providerTimeoutMs(s), label: '6789 提交' });
         if (!r1.ok) {
           const hint = needs6789MediaHint(r1.text) && (frameBlob || rawRefs.length)
             ? '——该站参考图要求公网 https 直链：可在扩展参数填 {"image_urls":["https://…"]}（minimax 系字段名 images）直给，或改用文生视频'
@@ -9206,7 +9219,7 @@ function queueThumb(assetId) {
           body.first_frame_image = await blobToDataUrlScaled(frameBlob);
         }
         mergeExtra(body, s);
-        const r1 = await fetchViaProxy(base + '/v1/video_generation', { headers, body, label: 'MiniMax 提交' });
+        const r1 = await fetchViaProxy(base + '/v1/video_generation', { headers, body, timeoutMs: providerTimeoutMs(s), label: 'MiniMax 提交' });
         if (!r1.ok) throw new Error('MiniMax 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
         let j1 = null; try { j1 = JSON.parse(r1.text); } catch { throw new Error('MiniMax 响应非 JSON'); }
         const tid = j1 && (j1.task_id || (j1.data && j1.data.task_id));
@@ -9279,7 +9292,7 @@ function queueThumb(assetId) {
         };
         // 扩展参数透传：use_context_ir / skill_id / mute_audio / pathPrefix / resolution 覆盖等
         for (const k of ['use_context_ir', 'skill_id', 'mute_audio', 'pathPrefix', 'resolution', 'callback_url', 'callback_token']) { if (ex[k] !== undefined) body[k] = ex[k]; }
-        const r1 = await fetchViaProxy(base + prefix + '/v2/video_generation', { headers, body, label: 'H3 提交' });
+        const r1 = await fetchViaProxy(base + prefix + '/v2/video_generation', { headers, body, timeoutMs: providerTimeoutMs(s), label: 'H3 提交' });
         if (!r1.ok) throw new Error('H3 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
         let j1 = null; try { j1 = JSON.parse(r1.text); } catch { throw new Error('H3 响应非 JSON：' + r1.text.slice(0, 200)); }
         const tid = j1 && (j1.task_id || (j1.data && j1.data.task_id));
@@ -9336,7 +9349,7 @@ function queueThumb(assetId) {
           if (frameBlob) body.images = [await blobToDataUrlScaled(frameBlob)]; // images 数组：URL 或 data:base64（首尾帧时传 2 张）
         }
         mergeExtra(body, s);
-        const r1 = await fetchViaProxy(base + '/ent/v2/' + path, { headers, body, label: 'Vidu 提交' });
+        const r1 = await fetchViaProxy(base + '/ent/v2/' + path, { headers, body, timeoutMs: providerTimeoutMs(s), label: 'Vidu 提交' });
         if (!r1.ok) throw new Error('Vidu 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
         let j1 = null; try { j1 = JSON.parse(r1.text); } catch { throw new Error('Vidu 响应非 JSON'); }
         const tid = j1 && (j1.task_id || j1.id);
@@ -9402,7 +9415,7 @@ function queueThumb(assetId) {
           if (frameBlob) { ep = '/v1/image_to_video'; body = { model: s.model || 'gen4_turbo', promptImage: await blobToDataUrlScaled(frameBlob), promptText: prompt, ratio, duration: dur }; }
         }
         mergeExtra(body, s);
-        const r1 = await fetchViaProxy(base + ep, { headers, body, label: 'Runway 提交' });
+        const r1 = await fetchViaProxy(base + ep, { headers, body, timeoutMs: providerTimeoutMs(s), label: 'Runway 提交' });
         if (!r1.ok) throw new Error('Runway 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
         let j1 = null; try { j1 = JSON.parse(r1.text); } catch { throw new Error('Runway 响应非 JSON'); }
         const tid = j1 && j1.id;
@@ -9451,7 +9464,7 @@ function queueThumb(assetId) {
           ...(o.resolution ? { resolution: String(o.resolution).toLowerCase() } : {}),
         } };
         mergeExtra(body, s);
-        const r1 = await fetchViaProxy(ep, { headers: { 'Content-Type': 'application/json' }, body, label: 'Veo 提交' });
+        const r1 = await fetchViaProxy(ep, { headers: { 'Content-Type': 'application/json' }, body, timeoutMs: providerTimeoutMs(s), label: 'Veo 提交' });
         if (!r1.ok) throw new Error('Veo 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
         let j1 = null; try { j1 = JSON.parse(r1.text); } catch { throw new Error('Veo 响应非 JSON'); }
         const op = j1 && j1.name;
@@ -9481,7 +9494,7 @@ function queueThumb(assetId) {
           aspect_ratio: o.ratio || '16:9' }; // 官方枚举 1:1/16:9/9:16/4:3/3:4/21:9/9:21
         if (frameBlob) throw new Error('Luma 图生视频需要公网图片 URL——本地图片请改用文生视频，或换其他厂商');
         mergeExtra(body, s);
-        const r1 = await fetchViaProxy(base + '/generations', { headers, body, label: 'Luma 提交' });
+        const r1 = await fetchViaProxy(base + '/generations', { headers, body, timeoutMs: providerTimeoutMs(s), label: 'Luma 提交' });
         if (!r1.ok) throw new Error('Luma 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
         let j1 = null; try { j1 = JSON.parse(r1.text); } catch { throw new Error('Luma 响应非 JSON'); }
         const tid = j1 && j1.id;
@@ -9550,7 +9563,7 @@ function queueThumb(assetId) {
           if (frameBlob) body.img_id = imgId;
         }
         mergeExtra(body, s);
-        const r1 = await fetchViaProxy(base + '/openapi/v2/video/' + path, { headers, body, label: 'PixVerse 提交' });
+        const r1 = await fetchViaProxy(base + '/openapi/v2/video/' + path, { headers, body, timeoutMs: providerTimeoutMs(s), label: 'PixVerse 提交' });
         if (!r1.ok) throw new Error('PixVerse 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
         let j1 = null; try { j1 = JSON.parse(r1.text); } catch { throw new Error('PixVerse 响应非 JSON'); }
         const vid = j1 && j1.Resp && j1.Resp.video_id;
@@ -9578,7 +9591,7 @@ function queueThumb(assetId) {
         fd.append('motion_bucket_id', '127');
         const serialized = new Response(fd);
         const bodyRaw = arrayBufferToBase64(await serialized.arrayBuffer());
-        const r1 = await fetchViaProxy(base + '/v2beta/image-to-video', { method: 'POST', headers: { Authorization: 'Bearer ' + (s.apiKey || '') }, bodyRaw, bodyContentType: serialized.headers.get('content-type'), label: 'Stability 提交' });
+        const r1 = await fetchViaProxy(base + '/v2beta/image-to-video', { method: 'POST', headers: { Authorization: 'Bearer ' + (s.apiKey || '') }, bodyRaw, bodyContentType: serialized.headers.get('content-type'), timeoutMs: providerTimeoutMs(s), label: 'Stability 提交' });
         if (!r1.ok) throw new Error('Stability 提交 HTTP ' + r1.status + '：' + r1.text.slice(0, 300));
         let j1 = null; try { j1 = JSON.parse(r1.text); } catch { throw new Error('Stability 响应非 JSON'); }
         const tid = j1 && j1.id;
@@ -9741,7 +9754,7 @@ function queueThumb(assetId) {
         const extra = parseExtraParams(s.extra);
         if (extra) Object.assign(body, extra);
       } catch (e) { throw new Error('视频 API 扩展参数配置有误：' + ((e && e.message) || e)); }
-      const res0 = await fetchViaProxy(base, { headers, body, timeoutMs: Number(s.timeoutMs) > 0 ? Number(s.timeoutMs) : 120000, label: '视频 API' });
+      const res0 = await fetchViaProxy(base, { headers, body, timeoutMs: providerTimeoutMs(s), label: '视频 API' });
       let res = res0;
       // 兜底①：标准字段被拒（多参考图 / 480P 等 size 白名单外组合）→ 同一 POST /v1/videos
       // 改用 TD 公共协议（X-TD-Contract: td.video.v1，duration/ratio/resolution + input.media[]），
@@ -9749,7 +9762,7 @@ function queueThumb(assetId) {
       if (!res.ok && mediaList.length) {
         try {
           const tdBody = await buildTdVideoBody({ model: s.model || '', prompt, seconds: secs, resolution: o.resolution, ratio: o.ratio, media: mediaList, generateAudio: s.generateAudio, outputFormat: s.outputFormat });
-          const rTd = await fetchViaProxy(base, { headers: { ...headers, 'X-TD-Contract': 'td.video.v1' }, body: tdBody, timeoutMs: Number(s.timeoutMs) > 0 ? Number(s.timeoutMs) : 120000, label: '视频 API（TD 契约）' });
+          const rTd = await fetchViaProxy(base, { headers: { ...headers, 'X-TD-Contract': 'td.video.v1' }, body: tdBody, timeoutMs: providerTimeoutMs(s), label: '视频 API（TD 契约）' });
           if (rTd.ok) { res = rTd; tdMode = true; }
         } catch { /* TD 补发失败不掩盖原始错误 */ }
       }
@@ -9773,7 +9786,7 @@ function queueThumb(assetId) {
           if (extra) Object.assign(simpleBody, extra);
         } catch { /* 主请求已校验过，不因兜底阻断 */ }
         try {
-          res = await fetchViaProxy(base, { headers, body: simpleBody, timeoutMs: Number(s.timeoutMs) > 0 ? Number(s.timeoutMs) : 120000, label: '视频 API（简化参考字段重试）' });
+          res = await fetchViaProxy(base, { headers, body: simpleBody, timeoutMs: providerTimeoutMs(s), label: '视频 API（简化参考字段重试）' });
         } catch (e) {
           throw new Error('视频 API 请求失败，简化参考字段重试也失败：' + ((e && e.message) || e));
         }
@@ -24805,7 +24818,8 @@ const DIRECTOR_KEY_HELP = [
     }
     /** 图片/视频/TTS 模型配置（供应商 + 模型两级）：一个供应商配一次 URL/Key，下面挂多个模型；
      *  ★星标模型 = 节点未指定时的默认路由。TTS（issue #6 第二阶段）：
-     *  voice 是每模型字段（不同模型支持的音色清单不同），timeoutMs 是供应商级（一供应商=一连接）。 */
+     *  voice 是每模型字段（不同模型支持的音色清单不同）；timeoutMs 是供应商级（一供应商=一连接，issue #12 起
+     *  图片/视频/TTS 均支持，作用于生成/提交请求的单次 HTTP 超时）。 */
     function ModelProviderEditor({ kind }) {
       const [s, setS] = useState(loadSettings);
       const [openId, setOpenId] = useState(null);
@@ -24825,7 +24839,7 @@ const DIRECTOR_KEY_HELP = [
       const mutate = (fn) => { persist(updateSettings((b) => { const d = JSON.parse(JSON.stringify(b)); fn(d); return d; })); };
       const addProvider = () => {
         const id = uid('prov');
-        mutate((d) => { d[listKey] = (d[listKey] || []).concat([{ id, name: T(nameKey) + ' ' + ((d[listKey] || []).length + 1), [urlKey]: '', apiKey: '', ...(kind === 'tts' ? { timeoutMs: '', protocol: 'openai' } : { extra: '' }), models: [], ...(kind === 'image' ? { mode: 'generations' } : {}) }]); });
+        mutate((d) => { d[listKey] = (d[listKey] || []).concat([{ id, name: T(nameKey) + ' ' + ((d[listKey] || []).length + 1), [urlKey]: '', apiKey: '', timeoutMs: '', ...(kind === 'tts' ? { protocol: 'openai' } : { extra: '' }), models: [], ...(kind === 'image' ? { mode: 'generations' } : {}) }]); });
         setOpenId(id);
       };
       const removeProvider = (id) => {
@@ -24903,11 +24917,12 @@ const DIRECTOR_KEY_HELP = [
                     if (!pr.models.some((m) => String(m.model || '').trim() === 'doubao-tts-2.0')) pr.models.push({ id: uid('m'), model: 'doubao-tts-2.0', voice: 'zh_female_vv_uranus_bigtts' });
                   }),
                 }, T('ttsPresetLk888')) : null) : null,
-              kind === 'tts' ? h(Field, {
+              h(Field, {
                 key: 'to', label: T('apiTimeout'), value: p.timeoutMs || '',
                 placeholder: '留空 = 120000',
+                tip: T('apiTimeoutHint'),
                 onChange: (v) => patchProvider(p.id, 'timeoutMs', v),
-              }) : null,
+              }),
               kind === 'image' ? [
                 h(Field, { key: 'size', label: T('imgSizeOverride'), value: p.size || '', onChange: (v) => patchProvider(p.id, 'size', v), placeholder: T('imgSizePlaceholder') }),
                 h(Field, { key: 'rf', label: T('imgResponseFormat'), value: p.responseFormat || '', onChange: (v) => patchProvider(p.id, 'responseFormat', v), placeholder: 'b64_json / url（留空=API 默认）' }),
@@ -27920,6 +27935,11 @@ const DIRECTOR_KEY_HELP = [
             refreshCustomProviders, flattenImageModels, flattenVideoModels, resolveImageModelCfg, resolveVideoModelCfg,
             setCacheForTest: (v) => { customProviderCache = v || { providers: [], image: [], video: [] }; },
             getCache: () => customProviderCache,
+          };
+          // Issue #12：供应商级请求超时（helper + 图片/视频入口，供 scripts/test-provider-timeout.mjs 行为断言）
+          window.__DSH_IC_TIMEOUT__ = {
+            providerTimeoutMs, apiImage, apiVideo, fetchViaProxy,
+            API_TIMEOUT_DEFAULT_MS, API_TIMEOUT_MIN_MS, API_TIMEOUT_MAX_MS,
           };
           window.__DSH_IC_STORYBOARD_PROMPT__ = { buildStoryboardVideoPrompt, buildStructuredVideoPrompt };
           // 视频请求组装（0.20.2）：run 与「请求预览」的单一事实源——

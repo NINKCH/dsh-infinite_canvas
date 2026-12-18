@@ -1930,6 +1930,14 @@ function clearDeletedProjectId(id) {
   cfg.ui = { ...cfg.ui, deletedProjectIds: cfg.ui.deletedProjectIds.filter((x) => x !== pid) };
   writeIcConfig(cfg);
 }
+const PROXY_TIMEOUT_DEFAULT_MS = 120000;
+const PROXY_TIMEOUT_MAX_MS = 1800000;
+/** Host 代理单次请求超时归一：非正/非法回退 120s，上限 30min（issue #12）。 */
+function proxyTimeoutMsOf(raw) {
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return PROXY_TIMEOUT_DEFAULT_MS;
+  return Math.min(PROXY_TIMEOUT_MAX_MS, Math.max(1, Math.round(n)));
+}
 /** 外部 API 代理转发：浏览器直连第三方图片/视频/音频网关会被 CORS 拦截（带 Authorization 头的
  *  POST 触发预检，绝大多数网关不返回 CORS 头 → TypeError: Failed to fetch）。
  *  由 Host 服务端（Node fetch，无 CORS）代为请求并原样回传状态码与响应体。
@@ -1955,7 +1963,7 @@ async function fetchProxyForward(reqBody) {
       if (!headers['content-type']) headers['content-type'] = 'application/json';
     }
   }
-  const ms = Number(reqBody && reqBody.timeoutMs) > 0 ? Number(reqBody.timeoutMs) : 120000;
+  const ms = proxyTimeoutMsOf(reqBody && reqBody.timeoutMs);
   const upstream = await fetch(url, {
     method,
     headers,
@@ -7195,6 +7203,7 @@ export function apply(ctx) {
         kind: 'exact',
         path: `/${NAME}/api/fetch-proxy`,
         async handler(req, res) {
+          let payload = {};
           try {
             if (req.method !== 'POST') {
               res.statusCode = 405;
@@ -7209,7 +7218,6 @@ export function apply(ctx) {
               if (size > 16e6) { res.statusCode = 413; res.setHeader('content-type', 'application/json; charset=utf-8'); res.end(JSON.stringify({ error: '请求体过大（上限 16MB）' })); return; }
               chunks.push(c);
             }
-            let payload = {};
             try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { payload = {}; }
             const out = await fetchProxyForward(payload);
             res.statusCode = out.status;
@@ -7219,7 +7227,11 @@ export function apply(ctx) {
             const timedOut = e && (e.name === 'TimeoutError' || /aborted|timeout/i.test(String((e && e.message) || e)));
             res.statusCode = timedOut ? 504 : 502;
             res.setHeader('content-type', 'application/json; charset=utf-8');
-            res.end(JSON.stringify({ error: (timedOut ? '图片接口代理超时：' : '图片接口代理请求失败：') + String((e && e.message) || e) }));
+            const waitMs = proxyTimeoutMsOf(payload && payload.timeoutMs);
+            const errText = timedOut
+              ? '图片接口代理超时（当前 ' + waitMs + 'ms）：上游接口未在设定时间内返回，可在 设置 → 图片/视频供应商 →「请求超时（毫秒）」调大后重试'
+              : '图片接口代理请求失败：' + String((e && e.message) || e);
+            res.end(JSON.stringify({ error: errText }));
           }
         },
       }),
