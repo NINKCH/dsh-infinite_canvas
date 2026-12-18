@@ -235,6 +235,22 @@ async function captureVideo(name, cfg, opts) {
   eq(calls[0] && calls[0].timeoutMs, 120000, '视频留空 timeoutMs 未回退 120000');
 }
 
+// 6) TTS 也走同一超时归一（空回退默认 / 范围夹取）
+{
+  const TTS = sandbox.window.__DSH_IC_TTS__;
+  ok(TTS && typeof TTS.ttsSynthesize === 'function', '缺少 __DSH_IC_TTS__.ttsSynthesize');
+  if (TTS && typeof TTS.ttsSynthesize === 'function') {
+    proxyCalls = [];
+    proxyResponder = null;
+    try { await TTS.ttsSynthesize({ baseUrl: 'https://tts.example.com/v1', apiKey: 'sk', model: 'tts-1', voice: 'alloy', timeoutMs: '5000' }, '测试', {}); } catch { /* CAPTURED */ }
+    eq(proxyCalls[0] && proxyCalls[0].timeoutMs, 10000, 'TTS 请求超时未走统一夹取（5000→10000）');
+    proxyCalls = [];
+    proxyResponder = null;
+    try { await TTS.ttsSynthesize({ baseUrl: 'https://tts.example.com/v1', apiKey: 'sk', model: 'tts-1', voice: 'alloy', timeoutMs: '' }, '测试', {}); } catch { /* CAPTURED */ }
+    eq(proxyCalls[0] && proxyCalls[0].timeoutMs, 120000, 'TTS 留空 timeoutMs 未回退 120000');
+  }
+}
+
 if (errs.length) {
   console.error('✗ 供应商超时配置回归未通过（' + errs.length + ' 项）：');
   for (const e of errs) console.error('  - ' + e);
