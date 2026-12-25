@@ -6,6 +6,45 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+### Added
+- **AI actors: high-precision local Humanoit asset pack (66 MB Game-ready PBR
+  GLB) with a bundled three.js viewer.** When a local pack is present
+  (`DSH_IC_ACTOR_HIGH_PACK`, `config.actorHighPackDir`,
+  `%HUMANOIT_PREVIEW_HOME%/PluginPack/high-actors` or
+  `D:/HumanoitData/PluginPack/high-actors`), new actors default to the
+  high-precision `Petite · 高精度` base, and existing actors can switch to it
+  under `外观 → 模型基底`. The viewer (`assets/actors/actor-high.js`, bundled
+  three.js r181 + GLTFLoader + RoomEnvironment) renders the embedded-texture
+  PBR skinned GLB (481k triangles, 52 bones, 51 ARKit facial shapes) at
+  interactive speed, maps the existing 26 actor morph sliders onto ARKit
+  targets, and offers live/model3d/anime2d post-processing on the same mesh.
+  Reference-frame export and `Export full-color PBR GLB` work in high mode:
+  the latter downloads the original full-color PBR Game-ready GLB with
+  skeleton and shapes. Humanoit-derived GLBs stay in the local external pack
+  (personal research only, never in git or npm); the plugin only bundles MIT
+  three.js code with notices. Host adds `actorHighStatus` and a manifest-
+  allowlisted `/api/actor-high-asset` route.
+
+### Changed
+- **Actor library: installed high-precision bases are preferred for new
+  actors.** Saved actors keep their explicit `base` (`vitruvian` remains the
+  lightweight WebGL1 ActorKit path with procedural hair/outfit/jewellery;
+  `high:<id>` routes thumbnail, import-card and reference-frame rendering to
+  the local high-precision viewer). High-precision mode hides the
+  procedural-only tabs and shows where those edits belong (Humanoit export).
+
+### Fixed
+- **High-precision pack manifest accepts UTF-8 BOM.** Windows PowerShell
+  writers can prepend a BOM to `manifest.json`; the local pack reader now
+  strips it before JSON parsing instead of silently skipping the pack.
+
+### Internal
+- **High-precision viewer bundle + tests.** `scripts/actor-high-source.js` is
+  bundled into `assets/actors/actor-high.js` (three.js r181 + GLTFLoader +
+  RoomEnvironment, MIT notices in `NOTICE`); `scripts/test-actor-high.mjs`
+  covers style/morph post-processing, spec preservation and Host/Client
+  wiring, and is registered in the regression suite.
+
 ## [0.21.8] — 2026-12-25
 
 ### Added
