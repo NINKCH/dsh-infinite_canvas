@@ -6,6 +6,8 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+## [0.21.7] — 2026-12-25
+
 ### Added
 - **Vendor-level request timeout for image and video providers.** Image and video provider cards now expose a `Request timeout (ms)` field (default 120000 ms, allowed 10000–1800000 ms).
 
