@@ -6,6 +6,8 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+## [0.21.8] — 2026-12-25
+
 ### Added
 - **AI actors: three full-color styles from the same geometry (`live` /
   `model3d` / `anime2d`).** The Style Pack changes baked texture grading
