@@ -34,6 +34,16 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
   procedural-only tabs and shows where those edits belong (Humanoit export).
 
 ### Fixed
+- **Existing actors and canvas cards now switch to the installed
+  high-precision base by default.** Earlier the high-precision viewer only
+  ran when an actor spec already contained `base:"high:<id>"`, so actors
+  saved before this feature, legacy/official templates and canvas actor
+  cards kept rendering the lightweight ActorKit body after restart. Legacy,
+  missing-base and `base:"vitruvian"` specs now resolve to the first local
+  high-precision actor for thumbnails, the 16:9 import card, the actor
+  editor and reference-frame/PBR-GLB export; `base:"low"` is the explicit
+  `轻量 ActorKit` opt-out. A missing-pack notice names the expected local
+  pack directory when no high-precision pack is detected.
 - **High-precision pack manifest accepts UTF-8 BOM.** Windows PowerShell
   writers can prepend a BOM to `manifest.json`; the local pack reader now
   strips it before JSON parsing instead of silently skipping the pack.
