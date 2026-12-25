@@ -175,6 +175,7 @@ const SUITE = [
   { name: 'test-actor-tools.mjs', desc: 'canvas_actor_* 工具契约：render/draft/save/list/style/图片诚实失败' },
   { name: 'test-actor-styles.mjs', desc: 'AI演员三风格：全彩贴图风格化/写实·3D游戏·2D动漫/全彩PBR GLB导出/头发透明' },
   { name: 'test-actor-creator.mjs', desc: 'AI演员新建：8 发型/半裙连衣裙/耳环项链眼镜头冠/首饰spec/编辑器接线' },
+  { name: 'test-actor-high.mjs', desc: '高精度演员：Humanoit Game-ready GLB 外部资产包/three.js 查看器/三风格后处理/ARKit 映射/接线' },
   // --- 3D-BOX 场景脚本（0.22 Track B）---
   { name: 'test-director-script.mjs', desc: '场景脚本：Host vm 安全/超时/上限/白名单/确定性/action=script/brief 参考图' },
   // --- 画布分组（0.22 修复）---

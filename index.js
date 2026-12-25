@@ -175,6 +175,67 @@ function writeIcConfig(cfg) {
   mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
   writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
 }
+
+// ---------- 高精度演员本地资产包（Humanoit Game-ready GLB 等）----------
+// 资产不进 npm 包：只从本机外部目录读取（env / config.actorHighPackDir / 默认探测）。
+// 仅个人本地研究使用；目录内只按 manifest 声明的文件对外提供。
+function actorHighSafeRel(rel) {
+  const s = String(rel || '').replace(/\\/g, '/').trim();
+  if (!s || s.length > 240 || s.startsWith('/') || s.includes('..') || /[\x00-\x1f]/.test(s)) return '';
+  if (!/^[A-Za-z0-9._/-]+$/.test(s) || !/\.(glb|png|jpe?g|webp)$/i.test(s)) return '';
+  return s;
+}
+function actorHighPackRoots() {
+  const out = [];
+  if (process.env.DSH_IC_ACTOR_HIGH_PACK) out.push(process.env.DSH_IC_ACTOR_HIGH_PACK);
+  const cfg = readIcConfig();
+  if (cfg && cfg.actorHighPackDir) out.push(String(cfg.actorHighPackDir));
+  if (process.env.HUMANOIT_PREVIEW_HOME) out.push(path.join(process.env.HUMANOIT_PREVIEW_HOME, 'PluginPack', 'high-actors'));
+  if (process.env.HUMANOIT_HOME) out.push(path.join(process.env.HUMANOIT_HOME, 'PluginPack', 'high-actors'));
+  out.push('D:/HumanoitData/PluginPack/high-actors');
+  out.push(path.join(os.homedir(), 'HumanoitData', 'PluginPack', 'high-actors'));
+  return [...new Set(out.filter(Boolean).map((d) => path.resolve(d)))];
+}
+function actorHighPackRead() {
+  for (const dir of actorHighPackRoots()) {
+    try {
+      const manifestPath = path.join(dir, 'manifest.json');
+      if (!statSync(manifestPath).isFile()) continue;
+      const m = JSON.parse(readFileSync(manifestPath, 'utf8').replace(/^\uFEFF/, ''));
+      if (!m || m.version !== 1 || !Array.isArray(m.actors)) continue;
+      const actors = [];
+      const files = new Set(['manifest.json']);
+      for (const a of m.actors) {
+        if (!a || typeof a.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(a.id)) continue;
+        const rel = actorHighSafeRel(a.file);
+        if (!rel || !/\.glb$/i.test(rel)) continue;
+        let st;
+        try { st = statSync(path.join(dir, rel)); } catch { continue; }
+        if (!st.isFile() || st.size < 1024) continue;
+        files.add(rel);
+        const refs = {};
+        if (a.refs && typeof a.refs === 'object') for (const [k, v] of Object.entries(a.refs)) {
+          const r = actorHighSafeRel(v); if (r && existsSync(path.join(dir, r))) { refs[k] = r; files.add(r); }
+        }
+        actors.push({
+          id: a.id, label: String(a.label || a.id).slice(0, 80), file: rel, bytes: st.size,
+          height: Number.isFinite(+a.height) && +a.height > 0 ? Math.round(+a.height * 1000) / 1000 : 1.7,
+          bones: Number.isFinite(+a.bones) ? +a.bones : 0, shapes: Number.isFinite(+a.shapes) ? +a.shapes : 0,
+          textures: Number.isFinite(+a.textures) ? +a.textures : 0, source: String(a.source || '').slice(0, 200), refs,
+        });
+      }
+      if (!actors.length) continue;
+      return {
+        ok: true, pack: {
+          id: String(m.id || 'actor-high').slice(0, 60), title: String(m.title || '高精度演员本地资产').slice(0, 80),
+          note: String(m.note || '').slice(0, 240), actors, files: [...files], dir,
+        },
+      };
+    } catch { /* try next root */ }
+  }
+  return { ok: true, pack: null };
+}
+/** 高精度演员资产 → 仅供参考。Host 无 WebGL，实际渲染在浏览器侧 HighActorRenderer（three.js）。 */
 /** 参考图资产 → dataURL（0.22 B3/B4 共用）。诚实失败：宿主缺 attachments 直接抛错；
  *  找不到/非图片/超 8MB 逐条跳过并记入 notes。ids 为已过滤的 assetId 数组。 */
 /**
@@ -5773,6 +5834,13 @@ export function apply(ctx) {
         }));
         return { ok: true, items };
       },
+      /** 高精度本地演员资产包状态：只返回外部 manifest 摘要（不含目录路径）；未安装返回 pack:null。 */
+      async actorHighStatus() {
+        const r = actorHighPackRead();
+        if (!r || !r.pack) return { ok: true, pack: null };
+        const p = r.pack;
+        return { ok: true, pack: { id: p.id, title: p.title, note: p.note, actors: p.actors } };
+      },
       /** 造型库操作（0.22）：add/rename/remove/apply——同一演员换装拍不同剧。
        *  apply 不落库：返回 base 深合并 override 后的 spec（发型/服装/配饰/配色取覆盖值），供渲染/另存。 */
       async actorStyle(args) {
@@ -8059,6 +8127,33 @@ export function apply(ctx) {
             const assetsDir = path.join(HERE, 'assets');
             const abs = path.resolve(path.join(HERE, rel));
             if (!abs.startsWith(assetsDir)) { res.statusCode = 400; res.end('非法路径'); return; }
+            let st;
+            try { st = statSync(abs); } catch { res.statusCode = 404; res.end('not found'); return; }
+            if (!st.isFile()) { res.statusCode = 404; res.end('not found'); return; }
+            res.setHeader('content-type', mimeOf(abs));
+            res.setHeader('cache-control', 'no-cache');
+            res.setHeader('content-length', String(st.size));
+            pipeFile(abs, {}, res);
+          } catch (e) {
+            res.statusCode = 500;
+            res.end(String((e && e.message) || e));
+          }
+        },
+      }),
+      // 高精度演员本地资产包（外部目录；只允许 manifest 声明的文件，不进 npm 包、不暴露目录路径）
+      ctx.webServer.register({
+        kind: 'exact',
+        path: `/${NAME}/api/actor-high-asset`,
+        async handler(req, res) {
+          try {
+            if (req.method !== 'GET') { res.statusCode = 405; res.end('仅支持 GET'); return; }
+            const pack = actorHighPackRead();
+            if (!pack || !pack.pack) { res.statusCode = 404; res.end('no high actor pack'); return; }
+            const rel = actorHighSafeRel(new URL(req.url, 'http://localhost').searchParams.get('rel') || '');
+            if (!rel || !pack.pack.files.includes(rel)) { res.statusCode = 400; res.end('非法或未声明的资产'); return; }
+            const base = path.resolve(pack.pack.dir);
+            const abs = path.resolve(base, rel);
+            if (!abs.startsWith(base + path.sep)) { res.statusCode = 400; res.end('非法路径'); return; }
             let st;
             try { st = statSync(abs); } catch { res.statusCode = 404; res.end('not found'); return; }
             if (!st.isFile()) { res.statusCode = 404; res.end('not found'); return; }

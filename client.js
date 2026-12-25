@@ -23670,6 +23670,69 @@ const DIRECTOR_KEY_HELP = [
     const ACTOR_HAIR_SWATCHES = ['#ffffff', '#2b2118', '#4a3320', '#6b4a33', '#8d8d88', '#c9ccd2', '#7a3a2e', '#1a1a1a'];
     const ACTOR_OUTFIT_SWATCHES = ['#ffffff', '#3a4a5a', '#1d1f24', '#5a5e66', '#6a7480', '#7a5230', '#2e3a4a', '#a83a2e'];
     const ACTOR_BODY_PRESETS = [[1.55, '娇小'], [1.72, '标准'], [1.82, '高挑'], [1.92, '魁梧']];
+    /** 高精度演员实时预览：Humanoit Game-ready PBR GLB（three.js，高模/内嵌贴图/ARKit morph）+ 三风格后处理。 */
+    function HighActorPreview({ spec, actor, rotY, zoom, onRotate, onZoom, height, style }) {
+      const cvRef = useRef(null);
+      const rRef = useRef(null);
+      const dragRef = useRef(null);
+      const stateRef = useRef({ spec, rotY, zoom, style, actor, height });
+      stateRef.current = { spec, rotY, zoom, style, actor, height };
+      const [status, setStatus] = useState('loading');
+      const [err, setErr] = useState('');
+      const [nonce, setNonce] = useState(0);
+      useEffect(() => {
+        let alive = true;
+        setStatus('loading'); setErr('');
+        (async () => {
+          try {
+            const mod = await loadHighActorModule();
+            const r = mod.createHighActorRenderer(cvRef.current);
+            await r.load(highAssetUrl(actor.file), { height: actor.height, id: actor.id });
+            if (!alive) { try { r.dispose(); } catch { /* 忽略 */ } return; }
+            rRef.current = r;
+            setStatus('ready');
+            setNonce((n) => n + 1);
+          } catch (e) {
+            if (alive) { setStatus('error'); setErr(String((e && e.message) || e)); }
+          }
+        })();
+        return () => { alive = false; try { if (rRef.current) rRef.current.dispose(); } catch { /* 忽略 */ } rRef.current = null; };
+      }, [actor.id, actor.file]);
+      useEffect(() => {
+        if (status !== 'ready' || !rRef.current || !cvRef.current) return;
+        const cv = cvRef.current;
+        const r = rRef.current;
+        const W = Math.max(160, Math.round(cv.clientWidth || 420));
+        const H = Math.max(200, Math.round(cv.clientHeight || height || 520));
+        const sp = actorRenderSpec(stateRef.current.spec);
+        r.setStyle(stateRef.current.style || 'live');
+        r.setMorphs(sp.morphs || {});
+        r.setHeight(Number(sp.height) > 0.5 ? Number(sp.height) : actor.height);
+        r.setRotation(Number(stateRef.current.rotY) || 0);
+        r.setZoom(Number(stateRef.current.zoom) || 1);
+        r.draw(W, H);
+      }, [spec, rotY, zoom, style, status, nonce, actor.height]);
+      return h('div', { className: 'dshic-actor-preview-wrap', 'data-high-preview': '1' },
+        h('canvas', {
+          ref: cvRef, className: 'dshic-actor-preview',
+          onPointerDown: (e) => { dragRef.current = { x: e.clientX, rot: Number(rotY) || 0 }; try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* 忽略 */ } },
+          onPointerMove: (e) => {
+            const d = dragRef.current;
+            if (!d) return;
+            if (typeof onRotate === 'function') onRotate(d.rot + (e.clientX - d.x) * 0.012);
+          },
+          onPointerUp: () => { dragRef.current = null; },
+          onPointerCancel: () => { dragRef.current = null; },
+          onWheel: (e) => {
+            e.stopPropagation();
+            if (typeof onZoom === 'function') onZoom((Number(zoom) || 1) * (e.deltaY > 0 ? 1.08 : 0.92));
+          },
+        }),
+        status === 'loading' ? h('div', { className: 'dshic-actor-preview-hint', 'data-role': 'high-actor-loading' }, effLang() !== 'en' ? '高精度模型加载中…' : 'Loading high-precision model…') : null,
+        status === 'error' ? h('div', { className: 'dshic-actor-preview-err' }, err) : null,
+        status === 'ready' ? h('div', { className: 'dshic-actor-preview-hint' }, T('actorRotateHint')) : null,
+      );
+    }
     const ACTOR_HAIR_TYPES = [['short', '短发'], ['bob', '波波头'], ['medium', '中长'], ['long', '长发'], ['ponytail', '马尾'], ['bun', '丸子头'], ['curly', '卷发'], ['undercut', '铲青']];
     const ACTOR_OUTFIT_PRESETS = [['pants', 'T恤长裤'], ['skirt', 'A字半裙'], ['dress', 'A字连衣裙']];
     const ACTOR_ACC_TYPES = [['earrings', '耳环'], ['necklace', '项链'], ['glasses', '眼镜'], ['crown', '头冠']];
@@ -23699,9 +23762,27 @@ const DIRECTOR_KEY_HELP = [
       const [groups, setGroups] = useState([]);
       const [lookThumbs, setLookThumbs] = useState({});
       const [exprShots, setExprShots] = useState({});
+      const [highPack, setHighPack] = useState(null);
+      const [highChecked, setHighChecked] = useState(false);
+      const highId = actorHighIdOf(draft);
+      const highActor = highId && highPack ? highActorById(highPack, highId) : null;
       useEffect(() => {
         let alive = true;
         loadActorPack().then((pack) => { if (alive) setGroups(pack.kit.actorMorphGroups(pack.morphNames)); }).catch(() => {});
+        return () => { alive = false; };
+      }, []);
+      // 高精度本地资产包：新建演员默认使用高精度基底；已有演员保持原样，可在「外观 → 模型基底」切换
+      useEffect(() => {
+        let alive = true;
+        loadHighActorPack(true).then((pack) => {
+          if (!alive) return;
+          setHighPack(pack); setHighChecked(true);
+          const raw = subject && subject.actor && subject.actor.spec;
+          if (pack && Array.isArray(pack.actors) && pack.actors.length && !raw) {
+            const first = pack.actors[0];
+            setDraft((d) => Object.assign({}, d, { base: 'high:' + first.id }));
+          }
+        }).catch(() => { if (alive) setHighChecked(true); });
         return () => { alive = false; };
       }, []);
       // 造型卡缩略图（基准 + 已保存造型）
@@ -23709,7 +23790,7 @@ const DIRECTOR_KEY_HELP = [
         let alive = true;
         (async () => {
           try {
-            const base = actorRenderSpec(subject);
+            const base = highId ? actorRenderSpec(draft) : actorRenderSpec(subject);
             const out = { __base: await actorShot(base, 0.35, 160, 220, style) };
             const styles = (subject && subject.actor && Array.isArray(subject.actor.styles)) ? subject.actor.styles : [];
             for (const st of styles) out[st.id] = await actorShot(mergeActorOverride(base, st.specOverride), 0.35, 160, 220, style);
@@ -23717,7 +23798,7 @@ const DIRECTOR_KEY_HELP = [
           } catch { /* 缩略图失败不影响编辑 */ }
         })();
         return () => { alive = false; };
-      }, [style]);
+      }, [style, highId]);
       // 表情分类的小脸预览（进入表情分类后渲染，缓存）
       useEffect(() => {
         if (cat !== 'face') return undefined;
@@ -23733,7 +23814,7 @@ const DIRECTOR_KEY_HELP = [
           } catch { /* 忽略 */ }
         })();
         return () => { alive = false; };
-      }, [cat, style]);
+      }, [cat, style, highId]);
       const patch = (fn) => setDraft((d) => { const n = JSON.parse(JSON.stringify(d)); fn(n); return n; });
       const hairStyleId = String((draft.hair && draft.hair.style) || 'medium');
       const outfitMode = draft.outfit && draft.outfit.dress ? 'dress' : (draft.outfit && draft.outfit.bottom === 'skirt' ? 'skirt' : 'pants');
@@ -23790,6 +23871,19 @@ const DIRECTOR_KEY_HELP = [
       const exportFrames = async () => {
         setMsg('');
         try {
+          if (highActor) {
+            const sp = actorRenderSpec(draft);
+            const angles = [['front', 0], ['side', Math.PI / 2], ['back', Math.PI], ['threeQuarter', Math.PI / 4]];
+            for (const [nm, angle] of angles) {
+              const url = await actorHighShot(highActor, sp, angle, 768, 1024, style);
+              if (!url) throw new Error(T('actorPreviewFail'));
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'actor-' + String(name || 'actor').replace(/[^a-zA-Z0-9\u4e00-\u9fa5-]/g, '_') + '-high-' + style + '-' + nm + '.png';
+              document.body.appendChild(a); a.click(); a.remove();
+            }
+            setMsg(T('actorFramesDone')); return;
+          }
           const pack = await loadActorPack();
           const W = 512, H = 768;
           const cv = document.createElement('canvas');
@@ -23821,6 +23915,20 @@ const DIRECTOR_KEY_HELP = [
       const exportPbrGlb = async () => {
         setMsg('');
         try {
+          if (highActor) {
+            const nm = String(name || (subject && subject.name) || 'actor').trim() || 'actor';
+            const r = await fetch(highAssetUrl(highActor.file));
+            if (!r || !r.ok) throw new Error('高精度资产读取失败');
+            const buf = await r.blob();
+            const url = URL.createObjectURL(buf);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'actor-' + nm.replace(/[^a-zA-Z0-9\u4e00-\u9fa5-]/g, '_') + '-high-pbr.glb';
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* 忽略 */ } }, 1500);
+            setMsg(T('actorGlbDone') + '（高精度 PBR · ' + (buf.size / 1048576).toFixed(1) + ' MB · ' + highActor.label + '）');
+            return;
+          }
           const pack = await loadActorPack();
           const sp = actorRenderSpec(draft);
           const nm = String(name || (subject && subject.name) || 'actor').trim() || 'actor';
@@ -23855,8 +23963,23 @@ const DIRECTOR_KEY_HELP = [
         ['look', '外观', 'users'], ['hair', '发型', 'spark'], ['outfit', '服装', 'image'],
         ['access', '首饰', 'spark'], ['face', '表情', 'text'], ['looks', '造型', 'folder'],
       ];
+      const highModeNote = (what) => h('div', { className: 'dshic-as-note', 'data-role': 'actor-high-note' },
+        '当前为高精度 Humanoit 基底（' + ((highActor && highActor.label) || highId) + '）：' + what + '请在 Humanoit 中编辑后重新导出高精度资产包；切到「轻量 ActorKit」可使用程序化变体。');
       const renderCat = () => {
         if (cat === 'look') return h('div', { 'data-role': 'actor-options-look' },
+          (highPack && Array.isArray(highPack.actors) && highPack.actors.length) ? h('div', { 'data-role': 'actor-model-base' },
+            h('div', { className: 'dshic-as-group-title' }, '模型基底'),
+            h('div', { className: 'dshic-as-presets' },
+              highPack.actors.map((a) => h('button', {
+                key: a.id, type: 'button', className: cls('dshic-as-preset', highActor && highActor.id === a.id && 'is-on'),
+                'data-role': 'actor-high-base', 'data-high-id': a.id, onClick: () => patch((n) => { n.base = 'high:' + a.id; }),
+              }, h('span', { className: 'dshic-as-preset-zh' }, a.label), h('span', { className: 'dshic-as-preset-h' }, '高精度 · PBR'))),
+              h('button', {
+                type: 'button', className: cls('dshic-as-preset', !highActor && 'is-on'),
+                'data-role': 'actor-low-base', onClick: () => patch((n) => { n.base = 'vitruvian'; }),
+              }, h('span', { className: 'dshic-as-preset-zh' }, '轻量 ActorKit'), h('span', { className: 'dshic-as-preset-h' }, '程序化低模'))),
+            h('div', { className: 'dshic-as-note' }, highActor ? ('已加载本机高精度资产：' + highActor.label + '（' + (highActor.bones || 52) + ' 骨骼 / ' + (highActor.shapes || 51) + ' 表情 / ' + (highActor.textures || 0) + ' 张内嵌 PBR 贴图）') : '高精度本地资产包已配置但未找到对应模型；已回退到轻量基底。')
+          ) : null,
           h('div', { className: 'dshic-as-group-title' }, '体型预设'),
           h('div', { className: 'dshic-as-presets' }, ACTOR_BODY_PRESETS.map(([h2, zh]) => h('button', {
             key: zh, type: 'button', className: cls('dshic-as-preset', Math.abs(Number(draft.height) - h2) < 0.02 && 'is-on'),
@@ -23867,10 +23990,13 @@ const DIRECTOR_KEY_HELP = [
             h('span', { className: 'dshic-as-row-label' }, T('actorCatHeight')),
             h('input', { type: 'range', min: 1.4, max: 2.0, step: 0.01, value: String(Number(draft.height) || 1.78), onChange: (e) => patch((n) => { n.height = Number(e.target.value); }) }),
             h('span', { className: 'dshic-as-row-val' }, (Number(draft.height) || 1.78).toFixed(2))),
-          h('div', { className: 'dshic-as-group-title' }, T('actorCatSkin')),
-          swatches(T('actorColorSkin'), draft.colors && draft.colors.skin, ACTOR_SKIN_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.skin = v; })),
-          h('div', { className: 'dshic-as-note' }, T('actorTintHint')));
-        if (cat === 'hair') return h('div', { 'data-role': 'actor-options-hair' },
+          highActor
+            ? highModeNote('肤色/体型由高精度 GLB 自带贴图决定，仅身高与面部表情实时生效；发型/服装/首饰')
+            : h('div', null,
+              h('div', { className: 'dshic-as-group-title' }, T('actorCatSkin')),
+              swatches(T('actorColorSkin'), draft.colors && draft.colors.skin, ACTOR_SKIN_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.skin = v; })),
+              h('div', { className: 'dshic-as-note' }, T('actorTintHint'))));
+        if (cat === 'hair') return highActor ? h('div', { 'data-role': 'actor-options-hair' }, highModeNote('发型款式的编辑（当前高精度导出包自带服装，未含高精度发型库）；')) : h('div', { 'data-role': 'actor-options-hair' },
           h('div', { className: 'dshic-as-group-title' }, '发型款式（程序化几何，随 PBR GLB 导出）'),
           h('div', { className: 'dshic-as-presets' }, ACTOR_HAIR_TYPES.map(([id, zh]) => h('button', {
             key: id, type: 'button', className: cls('dshic-as-preset', hairStyleId === id && 'is-on'),
@@ -23882,7 +24008,7 @@ const DIRECTOR_KEY_HELP = [
             draft.showHair !== false ? h('span', { className: 'dshic-as-check' }, '✓') : null),
           h('div', { className: 'dshic-as-group-title' }, T('actorHairColor')),
           swatches('', draft.colors && draft.colors.hair, ACTOR_HAIR_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.hair = v; })));
-        if (cat === 'outfit') return h('div', { 'data-role': 'actor-options-outfit' },
+        if (cat === 'outfit') return highActor ? h('div', { 'data-role': 'actor-options-outfit' }, highModeNote('服装款式/配色（高精度的服装与贴图已烘焙在 GLB 内）；')) : h('div', { 'data-role': 'actor-options-outfit' },
           h('div', { className: 'dshic-as-group-title' }, '服装款式'),
           h('div', { className: 'dshic-as-presets' }, ACTOR_OUTFIT_PRESETS.map(([id, zh]) => h('button', {
             key: id, type: 'button', className: cls('dshic-as-preset', outfitMode === id && 'is-on'),
@@ -23891,7 +24017,7 @@ const DIRECTOR_KEY_HELP = [
           swatches(T('actorColorTop'), draft.colors && draft.colors.top, ACTOR_OUTFIT_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.top = v; })),
           swatches(T('actorColorBottom'), draft.colors && draft.colors.bottom, ACTOR_OUTFIT_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.bottom = v; })),
           swatches(T('actorColorShoes'), draft.colors && draft.colors.shoes, ACTOR_OUTFIT_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.shoes = v; })));
-        if (cat === 'access') return h('div', { 'data-role': 'actor-options-access' },
+        if (cat === 'access') return highActor ? h('div', { 'data-role': 'actor-options-access' }, highModeNote('首饰（高精度的首饰需先在 Humanoit 中配好再导出为高精度 GLB）；')) : h('div', { 'data-role': 'actor-options-access' },
           h('div', { className: 'dshic-as-group-title' }, '首饰（程序化 3D 几何，可跟随 GLB 导出）'),
           h('div', { className: 'dshic-as-presets' }, ACTOR_ACC_TYPES.map(([kind, zh]) => h('button', {
             key: kind, type: 'button', className: cls('dshic-as-preset', accessoryKinds.has(kind) && 'is-on'),
@@ -23932,6 +24058,7 @@ const DIRECTOR_KEY_HELP = [
         eq.push('服装 ' + (ACTOR_OUTFIT_PRESETS.find(([id]) => id === outfitMode) || ['', outfitMode])[1]);
         if (accessoryKinds.size) eq.push('首饰 ' + Array.from(accessoryKinds).map((k) => (ACTOR_ACC_TYPES.find(([id]) => id === k) || ['', k])[1]).join('/'));
         if (draft.showHair === false) eq.push('发型隐藏');
+        if (highActor) eq.unshift('高精度 ' + highActor.label);
         const active = Object.keys(draft.morphs || {}).filter((k) => Number(draft.morphs[k]) > 0);
         if (active.length) eq.push('表情 ' + active.slice(0, 3).join('/') + (active.length > 3 ? '…' : ''));
         return h('div', null,
@@ -23964,7 +24091,9 @@ const DIRECTOR_KEY_HELP = [
                 'data-role': 'actor-editor-style', 'data-style': k, title: ACTOR_EXPORT_STYLES[k].promptZh.slice(0, 40),
                 onClick: () => setStyle(k),
               }, effLang() !== 'en' ? ACTOR_EXPORT_STYLES[k].labelZh : ACTOR_EXPORT_STYLES[k].labelEn))),
-            h(ActorPreview, { spec: draft, rotY, zoom, height: 560, style, onRotate: (v) => setRotY(v), onZoom: (v) => setZoom(Math.max(0.55, Math.min(2.4, v))) }),
+            highActor
+              ? h(HighActorPreview, { spec: draft, actor: highActor, rotY, zoom, height: 560, style, onRotate: (v) => setRotY(v), onZoom: (v) => setZoom(Math.max(0.55, Math.min(2.4, v))) })
+              : h(ActorPreview, { spec: draft, rotY, zoom, height: 560, style, onRotate: (v) => setRotY(v), onZoom: (v) => setZoom(Math.max(0.55, Math.min(2.4, v))) }),
             h('div', { className: 'dshic-as-stage-ctl' },
               h('button', { type: 'button', className: 'dshic-mini', onClick: () => setRotY((r) => r + Math.PI / 2) }, '⟳ 90°'),
               h('button', { type: 'button', className: 'dshic-mini', onClick: () => { setZoom(1); setRotY(0.55); } }, T('actorReset')))),
@@ -25530,10 +25659,92 @@ const DIRECTOR_KEY_HELP = [
       })().catch((e) => { ACTOR_PACK_PROMISE = null; throw e; });
       return ACTOR_PACK_PROMISE;
     }
+    // ---------- 高精度演员（Humanoit 本地资产包；外部目录、不进 npm 包） ----------
+    const HIGH_SHOT_CACHE = new Map();
+    const HIGH_RENDER_SLOTS = new Map();
+    let HIGH_MODULE_PROMISE = null;
+    let HIGH_PACK_PROMISE = null;
+    let HIGH_PACK_CACHE = null;
+    function loadHighActorModule() {
+      if (HIGH_MODULE_PROMISE) return HIGH_MODULE_PROMISE;
+      HIGH_MODULE_PROMISE = (async () => {
+        try { return await import(pluginAssetUrl('assets/actors/actor-high.js')); }
+        catch {
+          const r = await fetch(pluginAssetUrl('assets/actors/actor-high.js'));
+          if (!r || !r.ok) throw new Error('高精度渲染模块加载失败');
+          const src = await r.text();
+          const blobUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+          try { return await import(blobUrl); } finally { setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch { /* 忽略 */ } }, 30000); }
+        }
+      })().catch((e) => { HIGH_MODULE_PROMISE = null; throw e; });
+      return HIGH_MODULE_PROMISE;
+    }
+    function loadHighActorPack(force) {
+      if (!force && HIGH_PACK_PROMISE) return HIGH_PACK_PROMISE;
+      HIGH_PACK_PROMISE = (async () => {
+        try {
+          const r = await hostRpc('actorHighStatus', {});
+          HIGH_PACK_CACHE = (r && r.pack && Array.isArray(r.pack.actors) && r.pack.actors.length) ? r.pack : null;
+        } catch { HIGH_PACK_CACHE = null; }
+        return HIGH_PACK_CACHE;
+      })();
+      return HIGH_PACK_PROMISE;
+    }
+    function highAssetUrl(rel) { return '/' + NS + '/api/actor-high-asset?rel=' + encodeURIComponent(String(rel || '')); }
+    /** actorSpec/specOrSubject → 高精度资产 id（base 形如 'high:petite'）；无则返回空串 */
+    function actorHighIdOf(specOrSubject) {
+      const raw = specOrSubject && specOrSubject.actor && specOrSubject.actor.spec ? specOrSubject.actor.spec : (specOrSubject || {});
+      const base = raw && typeof raw.base === 'string' ? raw.base : '';
+      return base.startsWith('high:') ? base.slice(5) : '';
+    }
+    function highActorById(pack, id) { return pack && Array.isArray(pack.actors) ? pack.actors.find((a) => a.id === id) || null : null; }
+    /** 高精度 GLB 离屏真图（按 actor/style/尺寸/角度缓存 + 每 actor 单例渲染器串行队列；GLB 只加载一次） */
+    async function actorHighShot(actor, spec, angle, w, h, style) {
+      const st = normalizeActorStyleClient(style);
+      const key = 'high|' + actor.id + '|' + st + '|' + w + 'x' + h + '|' + Number(angle).toFixed(3) + '|' + JSON.stringify({ height: spec && spec.height, morphs: (spec && spec.morphs) || {} });
+      if (HIGH_SHOT_CACHE.has(key)) return HIGH_SHOT_CACHE.get(key);
+      const mod = await loadHighActorModule();
+      let slot = HIGH_RENDER_SLOTS.get(actor.id);
+      if (!slot) {
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+        const r = mod.createHighActorRenderer(cv);
+        slot = { cv, r, actor, loaded: false, chain: Promise.resolve() };
+        HIGH_RENDER_SLOTS.set(actor.id, slot);
+      }
+      const job = slot.chain.then(async () => {
+        if (!slot.loaded) { await slot.r.load(highAssetUrl(actor.file), { height: actor.height, id: actor.id }); slot.loaded = true; }
+        const sp = spec || {};
+        slot.r.setStyle(st);
+        slot.r.setMorphs(sp.morphs || {});
+        slot.r.setHeight(Number(sp.height) > 0.5 ? Number(sp.height) : actor.height);
+        slot.r.setRotation(Number(angle) || 0);
+        slot.r.setZoom(1);
+        slot.r.draw(w, h);
+        return slot.cv.toDataURL('image/png');
+      });
+      slot.chain = job.catch(() => {});
+      const url = await job.catch(() => '');
+      if (url) {
+        if (HIGH_SHOT_CACHE.size > 48) HIGH_SHOT_CACHE.clear();
+        HIGH_SHOT_CACHE.set(key, url);
+      }
+      return url;
+    }
     const ACTOR_KIT_THUMB_CACHE = new Map();
     let ACTOR_THUMB_QUEUE = null;
     function actorThumbUrl(spec, style) {
       const st = normalizeActorStyleClient(style);
+      const highId = actorHighIdOf(spec);
+      if (highId) {
+        return (async () => {
+          try {
+            const pack = await loadHighActorPack();
+            const actor = highActorById(pack, highId);
+            if (actor) { const u = await actorHighShot(actor, actorRenderSpec(spec), 0.35, 240, 340, st); if (u) return u; }
+          } catch { /* 回退轻量预览 */ }
+          return '';
+        })();
+      }
       const key = 'thumb|' + st + '|' + JSON.stringify(spec || {});
       if (ACTOR_KIT_THUMB_CACHE.has(key)) return Promise.resolve(ACTOR_KIT_THUMB_CACHE.get(key));
       if (!ACTOR_THUMB_QUEUE) {
@@ -25577,7 +25788,19 @@ const DIRECTOR_KEY_HELP = [
       return 'live';
     }
     /** 单张演员镜头（导入资产卡用）：共享离屏渲染器，角度/尺寸/风格可调，缓存同 key。 */
-    function actorShot(spec, angle, w, h, style) {
+    async function actorShot(spec, angle, w, h, style) {
+      const st = normalizeActorStyleClient(style);
+      const highId = actorHighIdOf(spec);
+      if (highId) {
+        try {
+          const pack = await loadHighActorPack();
+          const actor = highActorById(pack, highId);
+          if (actor) { const u = await actorHighShot(actor, actorRenderSpec(spec), angle, w, h, st); if (u) return u; }
+        } catch { /* 回退轻量 ActorKit */ }
+      }
+      return actorShotLow(spec, angle, w, h, st);
+    }
+    function actorShotLow(spec, angle, w, h, style) {
       const st = normalizeActorStyleClient(style);
       const key = 'shot|' + st + '|' + w + 'x' + h + '|' + Number(angle).toFixed(3) + '|' + JSON.stringify(spec || {});
       if (ACTOR_KIT_THUMB_CACHE.has(key)) return Promise.resolve(ACTOR_KIT_THUMB_CACHE.get(key));
