@@ -83,6 +83,10 @@ const eq = (a, b, m) => ok(String(a) === String(b), m + '（实际：' + JSON.st
     ok(client.includes(s), 'Client 缺高精度接线：' + s);
   }
   ok(/highActor\s*\?\s*h\(HighActorPreview/.test(client), 'ActorEditor 在高精度基底时应渲染 HighActorPreview');
+  for (const s of ['__default__', "n.base = 'low'", 'highActorFromId', 'actor-high-missing']) {
+    ok(client.includes(s), '高精度默认/显式轻量回退接线缺失：' + s);
+  }
+  ok(/rawBase === 'vitruvian'/.test(client) && /!rawBase/.test(client), '旧演员（legacy/vitruvian）打开时应默认升级为高精度基底');
   ok(/if \(highActor\) \{[\s\S]{0,500}highAssetUrl\(highActor\.file\)/.test(client), '高精度模式导出 GLB 应下载原始 Game-ready PBR GLB');
   ok(/if \(highActor\) \{[\s\S]{0,500}actorHighShot\(highActor, sp/.test(client), '高精度模式参考帧应来自高精度 viewer');
 }

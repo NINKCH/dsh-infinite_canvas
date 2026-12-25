@@ -23765,7 +23765,7 @@ const DIRECTOR_KEY_HELP = [
       const [highPack, setHighPack] = useState(null);
       const [highChecked, setHighChecked] = useState(false);
       const highId = actorHighIdOf(draft);
-      const highActor = highId && highPack ? highActorById(highPack, highId) : null;
+      const highActor = highActorFromId(highPack, highId);
       useEffect(() => {
         let alive = true;
         loadActorPack().then((pack) => { if (alive) setGroups(pack.kit.actorMorphGroups(pack.morphNames)); }).catch(() => {});
@@ -23778,9 +23778,13 @@ const DIRECTOR_KEY_HELP = [
           if (!alive) return;
           setHighPack(pack); setHighChecked(true);
           const raw = subject && subject.actor && subject.actor.spec;
-          if (pack && Array.isArray(pack.actors) && pack.actors.length && !raw) {
+          if (pack && Array.isArray(pack.actors) && pack.actors.length) {
             const first = pack.actors[0];
-            setDraft((d) => Object.assign({}, d, { base: 'high:' + first.id }));
+            const rawBase = raw && typeof raw.base === 'string' ? raw.base : '';
+            // 旧演员（legacy / base 缺省 / vitruvian）默认升级为高精度基底；显式 base:'low' 或 high:* 保持不变
+            if (!rawBase || rawBase === 'vitruvian') {
+              setDraft((d) => Object.assign({}, d, { base: 'high:' + first.id }));
+            }
           }
         }).catch(() => { if (alive) setHighChecked(true); });
         return () => { alive = false; };
@@ -23976,10 +23980,10 @@ const DIRECTOR_KEY_HELP = [
               }, h('span', { className: 'dshic-as-preset-zh' }, a.label), h('span', { className: 'dshic-as-preset-h' }, '高精度 · PBR'))),
               h('button', {
                 type: 'button', className: cls('dshic-as-preset', !highActor && 'is-on'),
-                'data-role': 'actor-low-base', onClick: () => patch((n) => { n.base = 'vitruvian'; }),
+                'data-role': 'actor-low-base', onClick: () => patch((n) => { n.base = 'low'; }),
               }, h('span', { className: 'dshic-as-preset-zh' }, '轻量 ActorKit'), h('span', { className: 'dshic-as-preset-h' }, '程序化低模'))),
             h('div', { className: 'dshic-as-note' }, highActor ? ('已加载本机高精度资产：' + highActor.label + '（' + (highActor.bones || 52) + ' 骨骼 / ' + (highActor.shapes || 51) + ' 表情 / ' + (highActor.textures || 0) + ' 张内嵌 PBR 贴图）') : '高精度本地资产包已配置但未找到对应模型；已回退到轻量基底。')
-          ) : null,
+          ) : (highChecked ? h('div', { className: 'dshic-as-note', 'data-role': 'actor-high-missing' }, '未检测到本机高精度资产包：请把 Humanoit 导出的 GLB + manifest.json 放到 D:\\HumanoitData\\PluginPack\\high-actors，并完全重启 Harness。') : null),
           h('div', { className: 'dshic-as-group-title' }, '体型预设'),
           h('div', { className: 'dshic-as-presets' }, ACTOR_BODY_PRESETS.map(([h2, zh]) => h('button', {
             key: zh, type: 'button', className: cls('dshic-as-preset', Math.abs(Number(draft.height) - h2) < 0.02 && 'is-on'),
@@ -25691,13 +25695,24 @@ const DIRECTOR_KEY_HELP = [
       return HIGH_PACK_PROMISE;
     }
     function highAssetUrl(rel) { return '/' + NS + '/api/actor-high-asset?rel=' + encodeURIComponent(String(rel || '')); }
-    /** actorSpec/specOrSubject → 高精度资产 id（base 形如 'high:petite'）；无则返回空串 */
+    /** actorSpec/specOrSubject → 高精度资产 id：
+     *  - base 以 'high:' 开头 → 指定高精度资产 id
+     *  - base === 'low'（用户显式选择「轻量 ActorKit」）→ 空串（不启用高精度）
+     *  - 旧数据 / base 缺省 / base === 'vitruvian' → '__default__'（有本地高精度包时默认用其首个高精度基底，替换低精度）
+     */
     function actorHighIdOf(specOrSubject) {
       const raw = specOrSubject && specOrSubject.actor && specOrSubject.actor.spec ? specOrSubject.actor.spec : (specOrSubject || {});
       const base = raw && typeof raw.base === 'string' ? raw.base : '';
-      return base.startsWith('high:') ? base.slice(5) : '';
+      if (base === 'low' || base === 'light') return '';
+      if (base.startsWith('high:')) return base.slice(5);
+      return '__default__';
     }
     function highActorById(pack, id) { return pack && Array.isArray(pack.actors) ? pack.actors.find((a) => a.id === id) || null : null; }
+    function highActorFromId(pack, id) {
+      if (!pack || !Array.isArray(pack.actors) || !pack.actors.length) return null;
+      if (id === '__default__') return pack.actors[0];
+      return highActorById(pack, id);
+    }
     /** 高精度 GLB 离屏真图（按 actor/style/尺寸/角度缓存 + 每 actor 单例渲染器串行队列；GLB 只加载一次） */
     async function actorHighShot(actor, spec, angle, w, h, style) {
       const st = normalizeActorStyleClient(style);
@@ -25739,7 +25754,7 @@ const DIRECTOR_KEY_HELP = [
         return (async () => {
           try {
             const pack = await loadHighActorPack();
-            const actor = highActorById(pack, highId);
+            const actor = highActorFromId(pack, highId);
             if (actor) { const u = await actorHighShot(actor, actorRenderSpec(spec), 0.35, 240, 340, st); if (u) return u; }
           } catch { /* 回退轻量预览 */ }
           return '';
@@ -25794,7 +25809,7 @@ const DIRECTOR_KEY_HELP = [
       if (highId) {
         try {
           const pack = await loadHighActorPack();
-          const actor = highActorById(pack, highId);
+          const actor = highActorFromId(pack, highId);
           if (actor) { const u = await actorHighShot(actor, actorRenderSpec(spec), angle, w, h, st); if (u) return u; }
         } catch { /* 回退轻量 ActorKit */ }
       }
