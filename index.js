@@ -19,7 +19,7 @@ import { initPackBase, packInventory, allowedIds } from './skill-pack-loader.js'
 import { buildSkillPack, SKILL_CATALOG, renderInventory, renderProfile } from './skill-pack.js';
 import { createProduction, PRODUCTION_STAGES, PRODUCTION_STAGE_ZH } from './production.js';
 import { planShotSegments } from './shot-segments.js';
-import { validateActorSpec, normalizeActorSpec, describeActorSpec, sanitizeStyleOverride, ACTOR_PRESET_IDS, HAIR_IDS, TOP_IDS, BOTTOM_IDS, DRESS_IDS, SHOES_IDS } from './actor-spec.js';
+import { validateActorSpec, normalizeActorSpec, describeActorSpec, sanitizeStyleOverride, ACTOR_PRESET_IDS, HAIR_IDS, TOP_IDS, BOTTOM_IDS, DRESS_IDS, SHOES_IDS, ACCESSORY_KINDS } from './actor-spec.js';
 import { buildActorStage, createSceneScriptApi } from './assets/director/engine.js';
 import { applySpecOperations, specSummary, readSpecSlices } from './assets/director/spec-ops.js';
 import {
@@ -5699,11 +5699,12 @@ export function apply(ctx) {
         }
         const catalog = 'body.preset ∈ [' + ACTOR_PRESET_IDS.join(', ') + ']；hair.style ∈ [' + HAIR_IDS.join(', ') + ']；'
           + 'outfit.top ∈ [' + TOP_IDS.join(', ') + ']；outfit.bottom ∈ [' + BOTTOM_IDS.join(', ') + ']；'
-          + 'outfit.dress ∈ [' + DRESS_IDS.join(', ') + ']；outfit.shoes ∈ [' + SHOES_IDS.join(', ') + ']。';
+          + 'outfit.dress ∈ [' + DRESS_IDS.join(', ') + ']（半裙写 outfit.bottom="skirt" 且不填 dress）；outfit.shoes ∈ [' + SHOES_IDS.join(', ') + ']；'
+          + 'accessories: 最多 6 个 {kind ∈ [' + ACCESSORY_KINDS.join(', ') + '], color:"#RRGGBB", gem:"#RRGGBB", size:0.6..1.6}（程序化耳环/项链/眼镜/头冠）。';
         const system = '你是影视短剧的 AI 角色造型师。根据用户需求与参考图（如有）输出一个演员外观 JSON spec——只能输出 JSON，不要任何多余文字。'
           + '字段：body:{preset(必填), shape?（bust/belly/muscle/shoulder/hip/waist/chestFlat/head 数值）}, skin:{tone:"#RRGGBB", seed:正整数}, '
           + 'face?（faceWidth/cheekbone/noseBridge/eyeSpacing/browBone/jawLine，-1..1），hair:{style, color:"#RRGGBB"}, '
-          + 'outfit:{top, bottom, dress?, shoes, colorway:{top,bottom,shoes}}。' + catalog
+          + 'outfit:{top, bottom, dress?, shoes, colorway:{top,bottom,shoes}}, accessories?:[{kind,color,gem,size}]。' + catalog
           + ' 参考图存在时严格匹配其肤色/发色/体型/服装风格；无法确定时选贴近需求的最常见值。';
         const user = brief + (images.length ? '\n（附 ' + images.length + ' 张参考图，按图匹配外观）' : '');
         let text = '';

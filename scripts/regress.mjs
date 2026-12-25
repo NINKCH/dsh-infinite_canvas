@@ -173,6 +173,8 @@ const SUITE = [
   { name: 'test-actor-engine.mjs', desc: '演员外观层：分区槽/贴图确定性/五官形变/发型服装包围盒/preset/子对象 path+keys' },
   { name: 'test-actor-ui.mjs', desc: 'AI演员模板 UI：actor 透传/官方 6 演员/摘要移植一致/造型合并' },
   { name: 'test-actor-tools.mjs', desc: 'canvas_actor_* 工具契约：render/draft/save/list/style/图片诚实失败' },
+  { name: 'test-actor-styles.mjs', desc: 'AI演员三风格：全彩贴图风格化/写实·3D游戏·2D动漫/全彩PBR GLB导出/头发透明' },
+  { name: 'test-actor-creator.mjs', desc: 'AI演员新建：8 发型/半裙连衣裙/耳环项链眼镜头冠/首饰spec/编辑器接线' },
   // --- 3D-BOX 场景脚本（0.22 Track B）---
   { name: 'test-director-script.mjs', desc: '场景脚本：Host vm 安全/超时/上限/白名单/确定性/action=script/brief 参考图' },
   // --- 画布分组（0.22 修复）---

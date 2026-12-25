@@ -31,6 +31,7 @@ export const ACTOR_PRESET_IDS = [
 
 /** 发型/服装部件 id 目录（engine 侧 Task A3 的程序化部件构建器按这些 id 提供） */
 export const HAIR_IDS = ['short', 'bob', 'long', 'ponytail', 'bun', 'curly', 'undercut', 'medium'];
+export const ACCESSORY_KINDS = ['earrings', 'necklace', 'glasses', 'crown'];
 export const TOP_IDS = ['tee', 'shirt', 'jacket', 'blouse', 'coat'];
 export const BOTTOM_IDS = ['pants', 'shorts', 'skirt', 'jeans'];
 export const DRESS_IDS = ['dress_a', 'dress_b', 'dress_qipao'];
@@ -101,8 +102,18 @@ const normColorway = (cw, fallback) => ({
   shoes: hexOr(cw && cw.shoes, fallback.shoes),
 });
 
-/** 配饰：{partId, attach:{to,bone,offset,rotY,scale}}——attach 结构对齐 engine attach 挂点（缺省挂 Head） */
+/** 配饰：程序化首饰描述符 {kind,color,gem,size}；旧 {partId,attach:{to,bone,offset,rotY,scale}} 继续兼容。
+ *  kind 非法 → 返回 null（由调用方丢弃，不落成挂错骨骼的神秘对象）。 */
 const normAccessory = (a, i) => {
+  if (a && typeof a === 'object' && a.kind !== undefined) {
+    if (!ACCESSORY_KINDS.includes(a.kind)) return null;
+    return {
+      kind: a.kind,
+      color: hexOr(a.color, '#e8c36a'),
+      gem: hexOr(a.gem, '#6fd6ff'),
+      size: Number.isFinite(+a.size) ? clamp(+a.size, 0.6, 1.6, 1) : 1,
+    };
+  }
   const at = isObj(a.attach) ? a.attach : {};
   const off = Array.isArray(at.offset) && at.offset.length === 3 && at.offset.every(Number.isFinite)
     ? at.offset.map(Number) : [0, 0, 0];
@@ -144,7 +155,7 @@ export function sanitizeStyleOverride(ov) {
     }
     if (Object.keys(o).length) out.outfit = o;
   }
-  if (Array.isArray(ov.accessories)) out.accessories = ov.accessories.filter(isObj).slice(0, 6).map(normAccessory);
+  if (Array.isArray(ov.accessories)) out.accessories = ov.accessories.filter(isObj).slice(0, 6).map(normAccessory).filter(Boolean);
   // v2 造型覆盖（部分字段）
   if (typeof ov.base === 'string' && ov.base.trim()) out.base = ov.base.trim().slice(0, 40);
   if (Number.isFinite(+ov.height) && +ov.height > 0) out.height = clamp(ov.height, 1.2, 2.1, 1.78);
@@ -227,7 +238,7 @@ export function normalizeActorSpec(spec) {
     d.outfit.colorway = normColorway(spec.outfit.colorway, d.outfit.colorway);
   }
   // accessories / styles（截断上限）
-  if (Array.isArray(spec.accessories)) d.accessories = spec.accessories.filter(isObj).slice(0, 6).map(normAccessory);
+  if (Array.isArray(spec.accessories)) d.accessories = spec.accessories.filter(isObj).slice(0, 6).map(normAccessory).filter(Boolean);
   if (Array.isArray(spec.styles)) d.styles = spec.styles.filter(isObj).slice(0, 12).map(normStyle);
   return d;
 }

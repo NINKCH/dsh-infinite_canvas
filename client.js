@@ -1280,6 +1280,9 @@ function revealCanvasInRight() {
       'actorStyleLimit': '造型已达上限 12 套',
       'actorSaveAs': '保存',
       'actorExportFrames': '导出参考帧',
+      'actorExportGlb': '导出全彩 PBR GLB',
+      'actorGlbDone': '全彩 PBR 模型已导出',
+      'actorGlbFail': 'PBR 模型导出失败',
       'actorFramesDone': '参考帧已导出（正面/侧面/背面/3/4，PNG）',
       'actorPreviewFail': '预览渲染失败（WebGL 不可用）',
       'actorRotateHint': '拖拽旋转 · 滚轮缩放',
@@ -2713,6 +2716,9 @@ function revealCanvasInRight() {
       'actorStyleLimit': 'Up to 12 looks',
       'actorSaveAs': 'Save',
       'actorExportFrames': 'Export reference frames',
+      'actorExportGlb': 'Export full-color PBR GLB',
+      'actorGlbDone': 'Full-color PBR model exported',
+      'actorGlbFail': 'PBR model export failed',
       'actorFramesDone': 'Frames exported (front/side/back/3-4, PNG)',
       'actorPreviewFail': 'Preview render failed (WebGL unavailable)',
       'actorRotateHint': 'Drag to rotate · wheel to zoom',
@@ -4033,6 +4039,10 @@ body[data-ds-dark-theme] .dshic-inline-input{border-color:var(--dsw-alias-border
 .dshic-as-look-row:hover{border-color:var(--dsw-alias-border-l2);background:var(--dsw-alias-interactive-bg-hover);}
 .dshic-as-style-save{display:flex;gap:4px;margin-top:8px;}
 .dshic-as-style-save .dshic-input{flex:1;min-width:0;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary);}
+.dshic-as-stylebar{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:3;display:flex;gap:4px;padding:3px;border:1px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-1);}
+.dshic-as-style-tab{padding:5px 12px;border:0;border-radius:999px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap;}
+.dshic-as-style-tab:hover{color:var(--dsw-alias-label-primary);}
+.dshic-as-style-tab.is-on{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-on-brand,#fff);font-weight:600;}
 .dshic-as-stage{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 35%,var(--dsw-alias-bg-layer-2) 0%,var(--dsw-alias-bg-base) 72%);}
 .dshic-as-stage .dshic-actor-preview-wrap{flex:1;min-height:0;}
 .dshic-as-stage-ctl{position:absolute;left:14px;bottom:12px;display:flex;gap:6px;}
@@ -23552,6 +23562,19 @@ const DIRECTOR_KEY_HELP = [
       const co = {};
       for (const k of ['skin', 'hair', 'top', 'bottom', 'shoes']) if (nc[k] && nc[k] !== bc[k]) co[k] = nc[k];
       if (Object.keys(co).length) ov.colors = co;
+      // 发型样式 / 服装款式 / 程序化首饰（造型换装也覆盖新几何）
+      const bh = b.hair || {}, nh = n.hair || {};
+      const hs = String(nh.style || 'medium'), bhs = String(bh.style || 'medium');
+      if (hs !== bhs) { ov.hair = ov.hair || {}; ov.hair.style = hs; }
+      const bo = b.outfit || {}, no = n.outfit || {};
+      const oo = {};
+      if ((no.top || 'tee') !== (bo.top || 'tee')) oo.top = no.top || 'tee';
+      if ((no.bottom || 'pants') !== (bo.bottom || 'pants')) oo.bottom = no.bottom || 'pants';
+      if ((no.dress || '') !== (bo.dress || '')) oo.dress = no.dress || null;
+      if (Object.keys(oo).length) ov.outfit = oo;
+      const ak = (arr) => (Array.isArray(arr) ? arr : []).filter((x) => x && x.kind);
+      const ba = ak(b.accessories), na = ak(n.accessories);
+      if (JSON.stringify(na) !== JSON.stringify(ba)) ov.accessories = JSON.parse(JSON.stringify(na));
       return Object.keys(ov).length ? ov : null;
     }
     function mergeActorOverride(base, ov) {
@@ -23563,16 +23586,24 @@ const DIRECTOR_KEY_HELP = [
       if (o.base) out.base = String(o.base);
       if (o.morphs && typeof o.morphs === 'object') out.morphs = Object.assign({}, out.morphs || {}, o.morphs);
       if (o.colors && typeof o.colors === 'object') out.colors = Object.assign({}, out.colors || {}, o.colors);
+      if (o.hair && typeof o.hair === 'object') out.hair = Object.assign({}, out.hair || {}, o.hair);
+      if (o.outfit && typeof o.outfit === 'object') {
+        const nx = Object.assign({}, out.outfit || {}, o.outfit);
+        if (o.outfit.dress === null) delete nx.dress;
+        out.outfit = nx;
+      }
+      if (Array.isArray(o.accessories)) out.accessories = JSON.parse(JSON.stringify(o.accessories));
       return out;
     }
     /** 实时 3D 预览：真实角色 GLB（贴图 + morph），拖拽转台、滚轮缩放。 */
-    function ActorPreview({ spec, rotY, zoom, onRotate, onZoom, height }) {
+    function ActorPreview({ spec, rotY, zoom, onRotate, onZoom, height, style }) {
       const cvRef = useRef(null);
       const stRef = useRef(null);
       const drawRef = useRef(() => {});
       const specRef = useRef(spec); specRef.current = spec;
       const rotRef = useRef(rotY); rotRef.current = rotY;
       const zoomRef = useRef(zoom); zoomRef.current = zoom;
+      const styleRef = useRef(style); styleRef.current = style;
       const [err, setErr] = useState('');
       useEffect(() => {
         let alive = true;
@@ -23589,11 +23620,13 @@ const DIRECTOR_KEY_HELP = [
               if (cv.width !== W) cv.width = W;
               if (cv.height !== H) cv.height = H;
               const sp = actorRenderSpec(specRef.current);
+              const ap = actorPartsForSpec(pack, sp);
               st.r.setState({
-                parts: pack.parts, textures: pack.textures,
+                parts: ap.parts, textures: pack.textures, opacityTextures: pack.opacityTextures,
                 weights: sp.morphs || {}, tints: sp.colors || {},
                 height: Number(sp.height) > 0 ? Number(sp.height) : 1.78,
                 showHair: sp.showHair !== false,
+                style: styleRef.current || 'live',
               });
               st.r.setRotation(Number(rotRef.current) || 0);
               st.r.setZoom(Number(zoomRef.current) || 1);
@@ -23609,7 +23642,7 @@ const DIRECTOR_KEY_HELP = [
         })();
         return () => { alive = false; try { if (stRef.current) stRef.current.r.dispose(); } catch { /* 忽略 */ } stRef.current = null; };
       }, []);
-      useEffect(() => { drawRef.current(); }, [spec, rotY, zoom]);
+      useEffect(() => { drawRef.current(); }, [spec, rotY, zoom, style]);
       const dragRef = useRef(null);
       return h('div', { className: 'dshic-actor-preview-wrap' },
         h('canvas', {
@@ -23637,17 +23670,28 @@ const DIRECTOR_KEY_HELP = [
     const ACTOR_HAIR_SWATCHES = ['#ffffff', '#2b2118', '#4a3320', '#6b4a33', '#8d8d88', '#c9ccd2', '#7a3a2e', '#1a1a1a'];
     const ACTOR_OUTFIT_SWATCHES = ['#ffffff', '#3a4a5a', '#1d1f24', '#5a5e66', '#6a7480', '#7a5230', '#2e3a4a', '#a83a2e'];
     const ACTOR_BODY_PRESETS = [[1.55, '娇小'], [1.72, '标准'], [1.82, '高挑'], [1.92, '魁梧']];
+    const ACTOR_HAIR_TYPES = [['short', '短发'], ['bob', '波波头'], ['medium', '中长'], ['long', '长发'], ['ponytail', '马尾'], ['bun', '丸子头'], ['curly', '卷发'], ['undercut', '铲青']];
+    const ACTOR_OUTFIT_PRESETS = [['pants', 'T恤长裤'], ['skirt', 'A字半裙'], ['dress', 'A字连衣裙']];
+    const ACTOR_ACC_TYPES = [['earrings', '耳环'], ['necklace', '项链'], ['glasses', '眼镜'], ['crown', '头冠']];
+    const ACTOR_JEWELRY_COLORS = ['#e8c36a', '#d9dde4', '#c98a7a', '#2f333b'];
+    const ACTOR_GEM_COLORS = ['#6fd6ff', '#ff6f91', '#8ef0c0', '#ffe37a'];
     function ActorEditor({ subject, onClose }) {
       const initSpec = () => {
         const base = subject && subject.actor && subject.actor.spec ? actorRenderSpec(subject) : EMPTY_ACTOR_SPEC_CLIENT;
         const merged = Object.assign({}, EMPTY_ACTOR_SPEC_CLIENT, base);
         merged.colors = Object.assign({}, EMPTY_ACTOR_SPEC_CLIENT.colors, base.colors || {});
         merged.morphs = Object.assign({}, base.morphs || {});
+        merged.hair = Object.assign({}, EMPTY_ACTOR_SPEC_CLIENT.hair, base.hair || {});
+        merged.outfit = Object.assign({}, EMPTY_ACTOR_SPEC_CLIENT.outfit, base.outfit || {});
+        merged.accessories = Array.isArray(base.accessories) ? base.accessories : (Array.isArray(EMPTY_ACTOR_SPEC_CLIENT.accessories) ? EMPTY_ACTOR_SPEC_CLIENT.accessories : []);
         return merged;
       };
       const [draft, setDraft] = useState(initSpec);
       const [rotY, setRotY] = useState(0.55);
       const [zoom, setZoom] = useState(1);
+      const [style, setStyle] = useState('live');
+      const [jewelryColor, setJewelryColor] = useState(ACTOR_JEWELRY_COLORS[0]);
+      const [gemColor, setGemColor] = useState(ACTOR_GEM_COLORS[0]);
       const [name, setName] = useState((subject && subject.name) || '');
       const [styleName, setStyleName] = useState('');
       const [msg, setMsg] = useState('');
@@ -23666,14 +23710,14 @@ const DIRECTOR_KEY_HELP = [
         (async () => {
           try {
             const base = actorRenderSpec(subject);
-            const out = { __base: await actorShot(base, 0.35, 160, 220) };
+            const out = { __base: await actorShot(base, 0.35, 160, 220, style) };
             const styles = (subject && subject.actor && Array.isArray(subject.actor.styles)) ? subject.actor.styles : [];
-            for (const st of styles) out[st.id] = await actorShot(mergeActorOverride(base, st.specOverride), 0.35, 160, 220);
+            for (const st of styles) out[st.id] = await actorShot(mergeActorOverride(base, st.specOverride), 0.35, 160, 220, style);
             if (alive) setLookThumbs(out);
           } catch { /* 缩略图失败不影响编辑 */ }
         })();
         return () => { alive = false; };
-      }, []);
+      }, [style]);
       // 表情分类的小脸预览（进入表情分类后渲染，缓存）
       useEffect(() => {
         if (cat !== 'face') return undefined;
@@ -23683,14 +23727,31 @@ const DIRECTOR_KEY_HELP = [
             const base = actorRenderSpec(draft);
             const out = {};
             for (const [morph] of ACTOR_IMPORT_EXPRESSIONS) {
-              out[morph] = await actorShot(Object.assign({}, base, { morphs: Object.assign({}, base.morphs || {}, { [morph]: 1 }) }), 0.05, 160, 160);
+              out[morph] = await actorShot(Object.assign({}, base, { morphs: Object.assign({}, base.morphs || {}, { [morph]: 1 }) }), 0.05, 160, 160, style);
             }
             if (alive) setExprShots(out);
           } catch { /* 忽略 */ }
         })();
         return () => { alive = false; };
-      }, [cat]);
+      }, [cat, style]);
       const patch = (fn) => setDraft((d) => { const n = JSON.parse(JSON.stringify(d)); fn(n); return n; });
+      const hairStyleId = String((draft.hair && draft.hair.style) || 'medium');
+      const outfitMode = draft.outfit && draft.outfit.dress ? 'dress' : (draft.outfit && draft.outfit.bottom === 'skirt' ? 'skirt' : 'pants');
+      const accessoryKinds = new Set((Array.isArray(draft.accessories) ? draft.accessories : []).filter((a) => a && a.kind).map((a) => a.kind));
+      const setHairStyle = (id) => patch((n) => { n.hair = Object.assign({}, n.hair || {}, { style: id }); });
+      const setOutfitMode = (id) => patch((n) => {
+        n.outfit = Object.assign({ top: 'tee', bottom: 'pants' }, n.outfit || {});
+        if (id === 'dress') { n.outfit.dress = 'dress_a'; }
+        else { delete n.outfit.dress; n.outfit.bottom = id === 'skirt' ? 'skirt' : 'pants'; }
+      });
+      const toggleAccessory = (kind) => patch((n) => {
+        n.accessories = (Array.isArray(n.accessories) ? n.accessories : []).filter((a) => a && a.kind !== kind);
+        if (!accessoryKinds.has(kind)) n.accessories.push({ kind, color: jewelryColor, gem: gemColor, size: 1 });
+      });
+      const recolorAccessories = (field, value) => {
+        if (field === 'color') setJewelryColor(value); else setGemColor(value);
+        patch((n) => { for (const a of (Array.isArray(n.accessories) ? n.accessories : [])) if (a && a.kind) a[field] = value; });
+      };
       const subjectMeta = () => ({
         desc: (subject && subject.desc) || '', gender: (subject && subject.gender) || '',
         age: (subject && subject.age) || '', culture: (subject && subject.culture) || '',
@@ -23737,7 +23798,8 @@ const DIRECTOR_KEY_HELP = [
           if (!r) throw new Error(T('actorPreviewFail'));
           try {
             const sp = actorRenderSpec(draft);
-            r.setState({ parts: pack.parts, textures: pack.textures, weights: sp.morphs || {}, tints: sp.colors || {}, height: sp.height || 1.78, showHair: sp.showHair !== false });
+            const ap = actorPartsForSpec(pack, sp);
+            r.setState({ parts: ap.parts, textures: pack.textures, opacityTextures: pack.opacityTextures, weights: sp.morphs || {}, tints: sp.colors || {}, height: sp.height || 1.78, showHair: sp.showHair !== false, style });
             r.setZoom(1.02);
             await new Promise((res) => setTimeout(res, 600));
             const angles = [['front', 0], ['side', Math.PI / 2], ['back', Math.PI], ['threeQuarter', Math.PI / 4]];
@@ -23746,7 +23808,7 @@ const DIRECTOR_KEY_HELP = [
               r.draw();
               const a = document.createElement('a');
               a.href = cv.toDataURL('image/png');
-              a.download = 'actor-' + String(name || 'actor').replace(/[^a-zA-Z0-9\u4e00-\u9fa5-]/g, '_') + '-' + nm + '.png';
+              a.download = 'actor-' + String(name || 'actor').replace(/[^a-zA-Z0-9\u4e00-\u9fa5-]/g, '_') + '-' + style + '-' + nm + '.png';
               document.body.appendChild(a);
               a.click();
               a.remove();
@@ -23754,6 +23816,29 @@ const DIRECTOR_KEY_HELP = [
             setMsg(T('actorFramesDone'));
           } finally { try { r.dispose(); } catch { /* 忽略 */ } }
         } catch (e) { setMsg(String((e && e.message) || e)); }
+      };
+      /** 全彩 PBR GLB 导出：当前风格（同一套几何），内嵌按风格烘好的贴图 + 法线 + PBR 材质 + morph */
+      const exportPbrGlb = async () => {
+        setMsg('');
+        try {
+          const pack = await loadActorPack();
+          const sp = actorRenderSpec(draft);
+          const nm = String(name || (subject && subject.name) || 'actor').trim() || 'actor';
+          const materialTextures = await bakeActorGlbMaterialTextures(pack, sp, style);
+          const ap = actorPartsForSpec(pack, sp);
+          const parts = ap.parts.filter((p) => sp.showHair !== false || !/hair|brow/i.test(p.material));
+          const bytes = pack.kit.buildActorPbrGlb({
+            parts, weights: sp.morphs || {}, style, materialTextures, materialColors: ap.materialColors, name: nm,
+          });
+          const blob = new Blob([bytes], { type: 'model/gltf-binary' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'actor-' + nm.replace(/[^a-zA-Z0-9\u4e00-\u9fa5-]/g, '_') + '-' + style + '-pbr.glb';
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => { try { URL.revokeObjectURL(url); } catch { /* 忽略 */ } }, 1500);
+          setMsg(T('actorGlbDone') + '（' + (bytes.byteLength / 1048576).toFixed(1) + ' MB）');
+        } catch (e) { setMsg(T('actorGlbFail') + '：' + String((e && e.message) || e)); }
       };
       const styles = (subject && subject.actor && Array.isArray(subject.actor.styles)) ? subject.actor.styles : [];
       const swatches = (label, current, palette, onPick) => h('div', { className: 'dshic-as-swatches' },
@@ -23768,7 +23853,7 @@ const DIRECTOR_KEY_HELP = [
         h('span', { className: 'dshic-as-row-val' }, Number(value || 0).toFixed(2)));
       const cats = [
         ['look', '外观', 'users'], ['hair', '发型', 'spark'], ['outfit', '服装', 'image'],
-        ['face', '表情', 'text'], ['looks', '造型', 'folder'],
+        ['access', '首饰', 'spark'], ['face', '表情', 'text'], ['looks', '造型', 'folder'],
       ];
       const renderCat = () => {
         if (cat === 'look') return h('div', { 'data-role': 'actor-options-look' },
@@ -23786,6 +23871,11 @@ const DIRECTOR_KEY_HELP = [
           swatches(T('actorColorSkin'), draft.colors && draft.colors.skin, ACTOR_SKIN_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.skin = v; })),
           h('div', { className: 'dshic-as-note' }, T('actorTintHint')));
         if (cat === 'hair') return h('div', { 'data-role': 'actor-options-hair' },
+          h('div', { className: 'dshic-as-group-title' }, '发型款式（程序化几何，随 PBR GLB 导出）'),
+          h('div', { className: 'dshic-as-presets' }, ACTOR_HAIR_TYPES.map(([id, zh]) => h('button', {
+            key: id, type: 'button', className: cls('dshic-as-preset', hairStyleId === id && 'is-on'),
+            'data-role': 'actor-hair-style', 'data-hair-style': id, onClick: () => setHairStyle(id),
+          }, h('span', { className: 'dshic-as-preset-zh' }, zh), h('span', { className: 'dshic-as-preset-h' }, id)))),
           h('div', { className: 'dshic-as-group-title' }, T('actorCatHair2')),
           h('button', { type: 'button', className: cls('dshic-as-item', draft.showHair !== false && 'is-on'), onClick: () => patch((n) => { n.showHair = !(n.showHair !== false); }) },
             h('span', { className: 'dshic-as-item-name' }, T('actorShowHair')),
@@ -23793,9 +23883,25 @@ const DIRECTOR_KEY_HELP = [
           h('div', { className: 'dshic-as-group-title' }, T('actorHairColor')),
           swatches('', draft.colors && draft.colors.hair, ACTOR_HAIR_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.hair = v; })));
         if (cat === 'outfit') return h('div', { 'data-role': 'actor-options-outfit' },
+          h('div', { className: 'dshic-as-group-title' }, '服装款式'),
+          h('div', { className: 'dshic-as-presets' }, ACTOR_OUTFIT_PRESETS.map(([id, zh]) => h('button', {
+            key: id, type: 'button', className: cls('dshic-as-preset', outfitMode === id && 'is-on'),
+            'data-role': 'actor-outfit-preset', 'data-outfit': id, onClick: () => setOutfitMode(id),
+          }, h('span', { className: 'dshic-as-preset-zh' }, zh)))),
           swatches(T('actorColorTop'), draft.colors && draft.colors.top, ACTOR_OUTFIT_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.top = v; })),
           swatches(T('actorColorBottom'), draft.colors && draft.colors.bottom, ACTOR_OUTFIT_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.bottom = v; })),
           swatches(T('actorColorShoes'), draft.colors && draft.colors.shoes, ACTOR_OUTFIT_SWATCHES, (v) => patch((n) => { n.colors = n.colors || {}; n.colors.shoes = v; })));
+        if (cat === 'access') return h('div', { 'data-role': 'actor-options-access' },
+          h('div', { className: 'dshic-as-group-title' }, '首饰（程序化 3D 几何，可跟随 GLB 导出）'),
+          h('div', { className: 'dshic-as-presets' }, ACTOR_ACC_TYPES.map(([kind, zh]) => h('button', {
+            key: kind, type: 'button', className: cls('dshic-as-preset', accessoryKinds.has(kind) && 'is-on'),
+            'data-role': 'actor-accessory-preset', 'data-kind': kind, onClick: () => toggleAccessory(kind),
+          }, h('span', { className: 'dshic-as-preset-zh' }, zh), h('span', { className: 'dshic-as-preset-h' }, accessoryKinds.has(kind) ? '✓' : '+')))),
+          h('div', { className: 'dshic-as-group-title' }, '金属色'),
+          swatches('', jewelryColor, ACTOR_JEWELRY_COLORS, (v) => recolorAccessories('color', v)),
+          h('div', { className: 'dshic-as-group-title' }, '宝石色'),
+          swatches('', gemColor, ACTOR_GEM_COLORS, (v) => recolorAccessories('gem', v)),
+          h('div', { className: 'dshic-as-note' }, '耳环/项链/头冠带宝石；眼镜仅金属框。'));
         if (cat === 'face') return h('div', { 'data-role': 'actor-options-face' },
           groups.map((g) => h('div', { key: g.id, className: 'dshic-as-group', 'data-role': 'actor-morph-group' },
             h('div', { className: 'dshic-as-group-title' }, g.zh),
@@ -23815,12 +23921,16 @@ const DIRECTOR_KEY_HELP = [
         const zh = {
           look: ['外观', '调整身高、体型与肤色。白色 = 保留贴图原色。'],
           hair: ['发型', '显示/隐藏头发并调整发色。'],
-          outfit: ['服装', '上装/下装/鞋按乘色调整：白色保留贴图原色。'],
+          outfit: ['服装', '款式：T恤长裤 / A字半裙 / A字连衣裙；颜色改动实时生效。'],
+          access: ['首饰', '程序化生成耳环 / 项链 / 眼镜 / 头冠；可切金属色与宝石色，随 PBR GLB 导出。'],
           face: ['表情', '真 morph 滑杆：表情、口型、眉毛、眼睛、下颌。'],
           looks: ['造型', '把当前外观另存为造型，换装拍不同剧。'],
         }[cat] || ['', ''];
         const eq = [];
         eq.push('身高 ' + (Number(draft.height) || 1.78).toFixed(2) + 'm');
+        eq.push('发型 ' + (ACTOR_HAIR_TYPES.find(([id]) => id === hairStyleId) || ['', hairStyleId])[1]);
+        eq.push('服装 ' + (ACTOR_OUTFIT_PRESETS.find(([id]) => id === outfitMode) || ['', outfitMode])[1]);
+        if (accessoryKinds.size) eq.push('首饰 ' + Array.from(accessoryKinds).map((k) => (ACTOR_ACC_TYPES.find(([id]) => id === k) || ['', k])[1]).join('/'));
         if (draft.showHair === false) eq.push('发型隐藏');
         const active = Object.keys(draft.morphs || {}).filter((k) => Number(draft.morphs[k]) > 0);
         if (active.length) eq.push('表情 ' + active.slice(0, 3).join('/') + (active.length > 3 ? '…' : ''));
@@ -23838,6 +23948,7 @@ const DIRECTOR_KEY_HELP = [
           h('input', { className: 'dshic-as-name', value: name, placeholder: T('subjName'), onChange: (e) => setName(e.target.value) }),
           h('div', { className: 'dshic-flex' }),
           h('button', { type: 'button', className: 'dshic-mini', 'data-role': 'actor-export-frames', onClick: exportFrames }, T('actorExportFrames')),
+          h('button', { type: 'button', className: 'dshic-mini', 'data-role': 'actor-export-glb', onClick: exportPbrGlb }, T('actorExportGlb')),
           h('button', { type: 'button', className: 'dshic-btn dshic-btn-outline', onClick: onClose }, T('batchClose'))),
         h('div', { className: 'dshic-as-body' },
           h('div', { className: 'dshic-as-rail', 'data-role': 'actor-studio-rail' },
@@ -23847,7 +23958,13 @@ const DIRECTOR_KEY_HELP = [
             }, Ic(icon, 16), h('span', null, zh)))),
           h('div', { className: 'dshic-as-options', 'data-role': 'actor-studio-options' }, renderCat()),
           h('div', { className: 'dshic-as-stage' },
-            h(ActorPreview, { spec: draft, rotY, zoom, height: 560, onRotate: (v) => setRotY(v), onZoom: (v) => setZoom(Math.max(0.55, Math.min(2.4, v))) }),
+            h('div', { className: 'dshic-as-stylebar', 'data-role': 'actor-stylebar' },
+              Object.keys(ACTOR_EXPORT_STYLES).map((k) => h('button', {
+                key: k, type: 'button', className: cls('dshic-as-style-tab', style === k && 'is-on'),
+                'data-role': 'actor-editor-style', 'data-style': k, title: ACTOR_EXPORT_STYLES[k].promptZh.slice(0, 40),
+                onClick: () => setStyle(k),
+              }, effLang() !== 'en' ? ACTOR_EXPORT_STYLES[k].labelZh : ACTOR_EXPORT_STYLES[k].labelEn))),
+            h(ActorPreview, { spec: draft, rotY, zoom, height: 560, style, onRotate: (v) => setRotY(v), onZoom: (v) => setZoom(Math.max(0.55, Math.min(2.4, v))) }),
             h('div', { className: 'dshic-as-stage-ctl' },
               h('button', { type: 'button', className: 'dshic-mini', onClick: () => setRotY((r) => r + Math.PI / 2) }, '⟳ 90°'),
               h('button', { type: 'button', className: 'dshic-mini', onClick: () => { setZoom(1); setRotY(0.55); } }, T('actorReset')))),
@@ -23886,20 +24003,21 @@ const DIRECTOR_KEY_HELP = [
         let alive = true;
         (async () => {
           try {
+            setMsg(T('storageLoading'));
             const viewsAngles = [0, Math.PI / 2, Math.PI];
-            const main = await actorShot(baseSpec, 0.35, 1024, 576);
+            const main = await actorShot(baseSpec, 0.35, 1024, 576, style);
             const views = [];
-            for (const a of viewsAngles) views.push(await actorShot(baseSpec, a, 480, 640));
+            for (const a of viewsAngles) views.push(await actorShot(baseSpec, a, 480, 640, style));
             const exprs = [];
             for (const [morph] of ACTOR_IMPORT_EXPRESSIONS) {
               const sp = Object.assign({}, baseSpec, { morphs: Object.assign({}, baseSpec.morphs || {}, { [morph]: 1 }) });
-              exprs.push(await actorShot(sp, 0.1, 240, 240));
+              exprs.push(await actorShot(sp, 0.1, 240, 240, style));
             }
-            if (alive) setShots({ main, views, exprs, details: (subject && subject.assetIds) || [] });
+            if (alive) { setShots({ main, views, exprs, details: (subject && subject.assetIds) || [] }); setMsg(''); }
           } catch (e) { if (alive) setMsg(String((e && e.message) || e)); }
         })();
         return () => { alive = false; };
-      }, []);
+      }, [style]);
       // 设定集介绍：同项目设定集里的同名角色描述（没有则用演员自己的 desc）
       const bible = loadBible(S.activeId);
       const bibleChar = ((bible && bible.characters) || []).find((c) => String((c && c.name) || '').trim() === String(subject && subject.name || '').trim());
@@ -25406,14 +25524,17 @@ const DIRECTOR_KEY_HELP = [
         ]);
         const textures = {};
         for (const mat of Object.keys(kit.ACTOR_MATERIAL_TEXTURE)) textures[mat] = pluginAssetUrl(kit.ACTOR_TEXTURE_FILES[kit.ACTOR_MATERIAL_TEXTURE[mat]]);
-        return { kit, body, head, hair, parts: body.parts.concat(head.parts, hair.parts), morphNames: head.morphNames, textures };
+        // 头发第二遮罩：vit_hair_diffuse.jpg 是 JPEG 无 alpha，发片轮廓靠独立的 opacity 贴图裁切
+        const opacityTextures = { VitHairMat: pluginAssetUrl(kit.ACTOR_TEXTURE_FILES.hair_opacity) };
+        return { kit, body, head, hair, parts: body.parts.concat(head.parts, hair.parts), morphNames: head.morphNames, textures, opacityTextures };
       })().catch((e) => { ACTOR_PACK_PROMISE = null; throw e; });
       return ACTOR_PACK_PROMISE;
     }
     const ACTOR_KIT_THUMB_CACHE = new Map();
     let ACTOR_THUMB_QUEUE = null;
-    function actorThumbUrl(spec) {
-      const key = JSON.stringify(spec || {});
+    function actorThumbUrl(spec, style) {
+      const st = normalizeActorStyleClient(style);
+      const key = 'thumb|' + st + '|' + JSON.stringify(spec || {});
       if (ACTOR_KIT_THUMB_CACHE.has(key)) return Promise.resolve(ACTOR_KIT_THUMB_CACHE.get(key));
       if (!ACTOR_THUMB_QUEUE) {
         ACTOR_THUMB_QUEUE = (async () => {
@@ -25428,7 +25549,8 @@ const DIRECTOR_KEY_HELP = [
         const job = q.chain.then(async () => {
           if (!q.r) throw new Error('渲染器不可用');
           const sp = actorRenderSpec(spec);
-          q.r.setState({ parts: q.pack.parts, textures: q.pack.textures, weights: sp.morphs || {}, tints: sp.colors || {}, height: sp.height || 1.78, showHair: sp.showHair !== false });
+          const ap = actorPartsForSpec(q.pack, sp);
+          q.r.setState({ parts: ap.parts, textures: q.pack.textures, opacityTextures: q.pack.opacityTextures, weights: sp.morphs || {}, tints: sp.colors || {}, height: sp.height || 1.78, showHair: sp.showHair !== false, style: st });
           q.r.setRotation(0.35);
           q.r.setZoom(1.02);
           q.r.draw();
@@ -25447,9 +25569,17 @@ const DIRECTOR_KEY_HELP = [
       male_child: 1.16, female_child: 1.14, male_slim: 1.80, female_slim: 1.68,
       male_muscular: 1.82, female_muscular: 1.70, male_plump: 1.74, female_plump: 1.62,
     };
-    /** 单张演员镜头（导入资产卡用）：共享离屏渲染器，角度/尺寸可调，缓存同 key。 */
-    function actorShot(spec, angle, w, h) {
-      const key = 'shot|' + w + 'x' + h + '|' + Number(angle).toFixed(3) + '|' + JSON.stringify(spec || {});
+    /** 三风格 id 归一（client 侧与 ActorKit 同口径的最小实现；渲染实际以 kit.normalizeActorStyle 为准） */
+    function normalizeActorStyleClient(v) {
+      const key = String(v == null ? '' : v).trim().toLowerCase().replace(/[\s_-]+/g, '');
+      if (['model3d', '3d', '3dmodel', 'game', 'pbr', '模型', '3d模型'].includes(key)) return 'model3d';
+      if (['anime2d', 'anime', '2d', 'toon', 'cel', '动漫', '2d动漫'].includes(key)) return 'anime2d';
+      return 'live';
+    }
+    /** 单张演员镜头（导入资产卡用）：共享离屏渲染器，角度/尺寸/风格可调，缓存同 key。 */
+    function actorShot(spec, angle, w, h, style) {
+      const st = normalizeActorStyleClient(style);
+      const key = 'shot|' + st + '|' + w + 'x' + h + '|' + Number(angle).toFixed(3) + '|' + JSON.stringify(spec || {});
       if (ACTOR_KIT_THUMB_CACHE.has(key)) return Promise.resolve(ACTOR_KIT_THUMB_CACHE.get(key));
       if (!ACTOR_THUMB_QUEUE) {
         ACTOR_THUMB_QUEUE = (async () => {
@@ -25466,7 +25596,8 @@ const DIRECTOR_KEY_HELP = [
           if (q.cv.width !== w) q.cv.width = w;
           if (q.cv.height !== h) q.cv.height = h;
           const sp = actorRenderSpec(spec);
-          q.r.setState({ parts: q.pack.parts, textures: q.pack.textures, weights: sp.morphs || {}, tints: sp.colors || {}, height: sp.height || 1.78, showHair: sp.showHair !== false });
+          const ap = actorPartsForSpec(q.pack, sp);
+          q.r.setState({ parts: ap.parts, textures: q.pack.textures, opacityTextures: q.pack.opacityTextures, weights: sp.morphs || {}, tints: sp.colors || {}, height: sp.height || 1.78, showHair: sp.showHair !== false, style: st });
           q.r.setRotation(Number(angle) || 0);
           q.r.setZoom(1.05);
           q.r.draw();
@@ -25495,12 +25626,123 @@ const DIRECTOR_KEY_HELP = [
         return '#' + h(r) + h(g) + h(b);
       };
       const cw = (sp.outfit && sp.outfit.colorway) || {};
+      const outfitIn = sp.outfit && typeof sp.outfit === 'object' ? sp.outfit : {};
       const h = Number(sp.height) > 0 ? Number(sp.height) : (ACTOR_PRESET_H_CLIENT[sp.body && sp.body.preset] || 1.72);
       return {
         base: 'vitruvian', height: h, showHair: sp.showHair !== false,
         morphs: sp.morphs || {},
         colors: { skin: '#ffffff', hair: T(sp.hair && sp.hair.color), top: T(cw.top), bottom: T(cw.bottom), shoes: T(cw.shoes) },
+        hair: { style: (sp.hair && sp.hair.style) || 'medium' },
+        outfit: { top: outfitIn.top || 'tee', bottom: outfitIn.bottom || 'pants', ...(outfitIn.dress ? { dress: outfitIn.dress } : {}) },
+        accessories: Array.isArray(sp.accessories) ? sp.accessories : [],
       };
+    }
+    const ACTOR_PARTS_CACHE = new Map();
+    /** 按演员 spec 派生完整 parts：原身体/头 + 8 发型 + 半裙/连衣裙叠层 + 程序化首饰（带缓存，避免每帧重建） */
+    function actorPartsForSpec(pack, sp) {
+      const K = pack.kit;
+      const spec = sp && typeof sp === 'object' ? sp : {};
+      const outfit = spec.outfit && typeof spec.outfit === 'object' ? spec.outfit : {};
+      const mode = outfit.dress ? 'dress' : (outfit.bottom === 'skirt' ? 'skirt' : 'base');
+      const hairStyle = (spec.hair && spec.hair.style) || 'medium';
+      const key = JSON.stringify([spec.showHair !== false, hairStyle, mode, spec.colors || {}, spec.accessories || []]);
+      if (ACTOR_PARTS_CACHE.has(key)) return ACTOR_PARTS_CACHE.get(key);
+      const parts = [];
+      for (const p of pack.parts) {
+        if (/^VitHair|^VitBrow/.test(p.material)) continue;
+        // 生成式半裙/连衣裙叠穿在原服装之上（原裤腿充当打底/安全裤，避免隐藏后缺腿缺袖）
+        parts.push(p);
+      }
+      if (spec.showHair !== false) parts.push(...K.deriveActorHairParts(pack.hair.parts, hairStyle, spec.colors || {}));
+      if (mode !== 'base') parts.push(...K.buildActorGarmentParts(outfit, spec.colors || {}));
+      if (Array.isArray(spec.accessories) && spec.accessories.length) parts.push(...K.buildActorAccessoryParts(spec.accessories));
+      const materialColors = {};
+      for (const p of parts) {
+        if (Array.isArray(p.color) && p.color.length >= 3) materialColors[p.material] = [p.color[0], p.color[1], p.color[2], 1];
+      }
+      const res = { parts, materialColors };
+      if (ACTOR_PARTS_CACHE.size > 32) ACTOR_PARTS_CACHE.clear();
+      ACTOR_PARTS_CACHE.set(key, res);
+      return res;
+    }
+    /** 全彩 PBR GLB 的法线贴图源（按材质组选；没有的组返回空，不硬凑） */
+    function actorNormalFileKey(material) {
+      const m = String(material || '');
+      if (/^VitHairMat/.test(m)) return 'hair_normal';
+      if (/^VitSkin|^VitTearline|^VitCaruncle|^VitEyeshadow/.test(m)) return 'face_n';
+      if (/^VitBody|^VitShirt|^VitPants|^VitShoes/.test(m)) return 'body_n';
+      return '';
+    }
+    /** 全彩 PBR GLB 的贴图烘焙：同一套 base/opacity/normal 源贴图 × 三风格调色 + 演员 tint → 每材质贴图字节 */
+    async function bakeActorGlbMaterialTextures(pack, sp, style) {
+      const K = pack.kit;
+      const styleId = K.normalizeActorStyle ? K.normalizeActorStyle(style) : normalizeActorStyleClient(style);
+      const profile = (K.ACTOR_STYLE_PROFILES && K.ACTOR_STYLE_PROFILES[styleId]) || { normalMap: true };
+      const imgCache = new Map();
+      const loadImg = (url) => {
+        if (imgCache.has(url)) return imgCache.get(url);
+        const p = new Promise((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error('贴图加载失败：' + url));
+          img.src = url;
+        });
+        imgCache.set(url, p); return p;
+      };
+      const bytesCache = new Map();
+      const loadBytes = async (url) => {
+        if (bytesCache.has(url)) return bytesCache.get(url);
+        const r = await fetch(url);
+        if (!r || !r.ok) throw new Error('贴图读取失败：' + url);
+        const b = new Uint8Array(await r.arrayBuffer());
+        bytesCache.set(url, b); return b;
+      };
+      const hexRgb = (hex) => {
+        const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+        if (!m) return null;
+        const n = parseInt(m[1], 16);
+        return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+      };
+      const materials = [...new Set((pack.parts || []).map((p) => p.material))];
+      const out = {};
+      for (const material of materials) {
+        const baseUrl = pack.textures && pack.textures[material];
+        if (!baseUrl) continue;
+        const group = K.actorMaterialGroup ? K.actorMaterialGroup(material) : 'other';
+        const tintKey = K.actorMaterialTintKey ? K.actorMaterialTintKey(material) : null;
+        const tint = tintKey && sp.colors ? hexRgb(sp.colors[tintKey]) : null;
+        const img = await loadImg(baseUrl);
+        const W = img.naturalWidth || img.width || 1024, H = img.naturalHeight || img.height || 1024;
+        const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, W, H);
+        const im = ctx.getImageData(0, 0, W, H);
+        const graded = K.gradeActorTexture(im.data, styleId, { group, tint });
+        const opUrl = pack.opacityTextures && pack.opacityTextures[material];
+        let hasAlpha = false;
+        if (opUrl) {
+          const op = await loadImg(opUrl);
+          const c2 = document.createElement('canvas'); c2.width = W; c2.height = H;
+          const x2 = c2.getContext('2d', { willReadFrequently: true }); x2.drawImage(op, 0, 0, W, H);
+          const od = x2.getImageData(0, 0, W, H).data;
+          for (let i = 0; i < graded.length; i += 4) graded[i + 3] = Math.round(graded[i + 3] * od[i] / 255);
+          hasAlpha = true;
+        }
+        im.data.set(graded); ctx.putImageData(im, 0, 0);
+        const usePng = hasAlpha || group === 'hair' || group === 'brow';
+        const blob = await new Promise((resolve) => cv.toBlob(resolve, usePng ? 'image/png' : 'image/jpeg', usePng ? undefined : 0.9));
+        if (!blob) throw new Error('贴图编码失败：' + material);
+        const base = { key: 'base-' + material, mime: blob.type || (usePng ? 'image/png' : 'image/jpeg'), bytes: new Uint8Array(await blob.arrayBuffer()) };
+        const entry = { base };
+        const nKey = profile.normalMap ? actorNormalFileKey(material) : '';
+        if (nKey && K.ACTOR_TEXTURE_FILES && K.ACTOR_TEXTURE_FILES[nKey]) {
+          const nUrl = pluginAssetUrl(K.ACTOR_TEXTURE_FILES[nKey]);
+          entry.normal = { key: 'normal-' + nKey, mime: 'image/jpeg', bytes: await loadBytes(nUrl) };
+        }
+        out[material] = entry;
+      }
+      return out;
     }
     async function renderGltfThumb(assetId) {
       try {

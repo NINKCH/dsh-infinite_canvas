@@ -163,7 +163,7 @@ ok(/'data-role': 'actor-import'/.test(src) && /aspect-ratio:16\/9/.test(src), '�
 ok(/dshic-actor-import-main[\s\S]{0,400}dshic-actor-import-views/.test(src), '导入资产卡缺 主图/三视图 结构');
 ok(/'data-role': 'actor-import-exprs'/.test(src), '导入资产卡缺表情多视图');
 ok(/loadBible\(S\.activeId\)[\s\S]{0,600}bibleChar/.test(src), '导入资产卡未插入设定集介绍');
-ok(/function actorShot\(/.test(src) && /actorShot\(baseSpec, 0\.35, 1024, 576\)/.test(src), '导入资产卡主图未用 actorShot 渲染');
+ok(/function actorShot\(/.test(src) && /actorShot\(baseSpec, 0\.35, 1024, 576(?:, style)?\)/.test(src), '导入资产卡主图未用 actorShot 渲染');
 ok(/s\.actor \? h\(ActorThumb/.test(src) && /setEditorFor\(s\)/.test(src), '演员卡缺点击进编辑器');
 ok(src.includes("'subjStyleOnly'") && src.includes("'subjExportStyle'"), '缺 subjStyleOnly/subjExportStyle 词条（zh）');
 
