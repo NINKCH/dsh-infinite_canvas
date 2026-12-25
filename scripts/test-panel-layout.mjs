@@ -1778,6 +1778,37 @@ function cssRulesMatchingClass(name) {
   stateStoreMap = null; // 还原 useState 无状态模式
 }
 
+// ============================================================
+// Issue #12：图片 / 视频供应商必须提供可配置的请求超时（timeoutMs）
+// ============================================================
+{
+  const SET2 = sandbox.window.__DSH_IC_SETTINGS__;
+  const mount = (key, Comp, props) => { stateKey = key; stateStoreMap[key] = []; hookIndex = 0; return all(Comp(props || {})); };
+  const render = (key, Comp, props) => { stateKey = key; hookIndex = 0; return all(Comp(props || {})); };
+  for (const kind of ['image', 'video']) {
+    const listKey = kind === 'image' ? 'imageProviders' : 'videoProviders';
+    const key = 'timeout_' + kind;
+    stateStoreMap = {};
+    lsStub.setItem('dsh-ic:settings', '{}');
+    let els = mount(key, SET2.ModelProviderEditor, { kind });
+    const addBtn = els.find((e) => e.type === 'button' && String(e.props.className || '').split(/\s+/).includes('dshic-mini')
+      && !String(e.props.className || '').includes('is-ghost') && typeof e.props.onClick === 'function');
+    ok(!!addBtn, kind + ' 供应商卡缺新增按钮');
+    if (!addBtn) { stateStoreMap = null; continue; }
+    addBtn.props.onClick();
+    els = render(key, SET2.ModelProviderEditor, { kind });
+    const timeoutField = els.find((e) => typeof e.type === 'function' && e.props && e.props.label != null && String(e.props.label).includes('请求超时'));
+    ok(!!timeoutField, kind + ' 供应商展开区缺「请求超时（毫秒）」字段');
+    if (timeoutField) {
+      timeoutField.props.onChange('300000');
+      const saved = JSON.parse(lsStub.getItem('dsh-ic:settings') || '{}');
+      const prov = (saved[listKey] || [])[0] || {};
+      eq(prov.timeoutMs, '300000', kind + ' 供应商 timeoutMs 未落盘');
+    }
+  }
+  stateStoreMap = null;
+}
+
 if (errs.length) {
   console.error('✗ 面板结构测试未通过（' + errs.length + ' 项）：');
   for (const e of errs) console.error('  - ' + e);

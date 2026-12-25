@@ -26,6 +26,9 @@ function grabFunction(name, nextNeedle) {
 const dimsSrc = grabFunction('dimsFromRatio', 'function imageDimsFor(');
 const imageDimsSrc = grabFunction('imageDimsFor', 'function isOpenAiImageEditModel(');
 const editHelpersSrc = grabFunction('isOpenAiImageEditModel', 'function imageRequestSize(') + grabFunction('imageRequestSize', 'function videoDimsFor(');
+const timeoutStart = src.indexOf('const API_TIMEOUT_DEFAULT_MS');
+const timeoutEnd = src.indexOf('async function fetchViaProxy(', timeoutStart);
+const timeoutSrc = timeoutStart >= 0 && timeoutEnd > timeoutStart ? src.slice(timeoutStart, timeoutEnd) : '';
 const apiStart = src.indexOf('async function apiImage(');
 const apiEnd = src.indexOf('// —— 优云智算', apiStart);
 if (apiStart < 0 || apiEnd < 0) {
@@ -68,7 +71,7 @@ const factory = new Function(
   'fetchViaProxy', 'arrayBufferToBase64', 'base64ToBlob', 'blobToDataUrlScaled', 'parseExtraParams',
   'compshareImageTask', 'sanbaoImageTask', 'imageDimsFor', 'genAborted', 'sleep', 'retryableDownloadError',
   'unsupportedFieldName', 'T',
-  dimsSrc + '\n' + imageDimsSrc + '\n' + editHelpersSrc + '\n' + apiSrc + '\nreturn apiImage;',
+  timeoutSrc + '\n' + dimsSrc + '\n' + imageDimsSrc + '\n' + editHelpersSrc + '\n' + apiSrc + '\nreturn apiImage;',
 );
 const apiImage = factory(
   fetchViaProxy, arrayBufferToBase64, base64ToBlob, blobToDataUrlScaled, parseExtraParams,
