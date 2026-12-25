@@ -7,6 +7,37 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 ## [Unreleased]
 
 ### Added
+- **AI actors: three full-color styles from the same geometry (`live` /
+  `model3d` / `anime2d`).** The Style Pack changes baked texture grading
+  (saturation/contrast/palette steps) and the WebGL shading at the same time:
+  `live` keeps a natural realistic PBR-lite look, `model3d` gives the
+  full-color stylised 3D game-model grade with crisp specular/rim bands and
+  normal maps, and `anime2d` gives flat cel textures, hard shadow bands and
+  ink edges while keeping the exact same body/head/hair/outfit meshes. The
+  actor editor now has a three-style switch; the 16:9 import card's main,
+  turn-around and expression shots re-render in the selected style. Hair now
+  uses the second `vit_hair_opacity` texture (JPEG diffuse has no alpha) and
+  color tints are applied as hair colour rather than multiplied into near
+  black.
+- **AI actors: full-color PBR GLB export.** The actor editor's
+  `Export full-color PBR GLB` button bakes per-material baseColor textures
+  for the selected style (tints, cloth colour, hair colour, hair alpha mask),
+  embeds them with normal maps, writes a glTF 2.0 metallic-roughness PBR
+  material per part (hair/brow double-sided `MASK`, cornea `BLEND`, metal
+  accessories metallic), keeps all 26 face morph targets and writes current
+  weights. Pure JS builder lives in ActorKit (zero browser dependencies) and
+  is covered by byte-level GLB assertions.
+- **AI actors: procedural new geometry for hair, garments and jewellery.**
+  Hair styles `short/bob/medium/long/ponytail/bun/curly/undercut` are derived
+  from the existing hair mesh (plus generated tail/bun parts), outfits add an
+  A-line skirt (`bottom:"skirt"`) or A-line dress (`dress:"dress_a"`) loft
+  overlay, and accessories add earrings, necklaces, glasses and a crown with
+  metal/gem colours. All new parts use full-colour materials, render in all
+  three styles and are included in reference frames and PBR GLB exports.
+  Actor specs preserve descriptor accessories `{kind,color,gem,size}` (legacy
+  `{partId,attach}` entries still valid), looks can override them, and the
+  actor editor gains a `Jewellery` tab. The `canvas_actor_draft` prompt now
+  includes the new fields.
 - **Custom media providers as AI-generated single-file adapters.** A provider
   is now one `.js` file with literal `id/label/fields/models` metadata plus
   `generateImage(ctx, req)` / `generateVideo(ctx, req)` implementations; it can
