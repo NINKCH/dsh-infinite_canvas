@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// 正式回归：高精度演员（Humanoit Game-ready GLB 本地外部资产包 + three.js 查看器）。
+// 正式回归：高精度演员（内置 Game-ready GLB + three.js 查看器）。
 // 覆盖：打包产物的纯函数（风格归一/ARKit morph 映射/三风格后处理调色）、
-//       Host 外部资产包读取与安全路由接线、Client 高精度基底接线、actor-spec 保留 base=high:*。
+//       Host 内置资产包读取与安全路由接线、Client 高精度基底接线、actor-spec 保留 base=high:*。
 // 运行：node scripts/test-actor-high.mjs；退出码 0=通过。
-import { readFileSync, existsSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, existsSync, lstatSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeActorSpec, describeActorSpec } from '../actor-spec.js';
-import { hfNormalizeStyle, hfMorphWeights, hfGradeImageData, HF_MORPH_MAP, HF_STYLE_IDS } from '../assets/actors/actor-high.js';
+import { hfNormalizeStyle, hfMorphWeights, hfGradeImageData, HF_MORPH_MAP, HF_STYLE_IDS, inspectHighGlb } from '../assets/actors/actor-high.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const errs = [];
@@ -63,8 +64,8 @@ const eq = (a, b, m) => ok(String(a) === String(b), m + '（实际：' + JSON.st
 
 // ---- 3) actor-spec 保留 base=high:* ----
 {
-  const n = normalizeActorSpec({ base: 'high:petite', height: 1.72, morphs: { Happy: 0.6 }, colors: { hair: '#6b4a33' } });
-  eq(n.base, 'high:petite', 'normalizeActorSpec 应保留 high: 前缀基底');
+  const n = normalizeActorSpec({ base: 'high:dsh-cast-01', height: 1.72, morphs: { Happy: 0.6 }, colors: { hair: '#6b4a33' } });
+  eq(n.base, 'high:dsh-cast-01', 'normalizeActorSpec 应保留 high: 前缀基底');
   eq(n.height, 1.72, '高精度基底演员仍可调身高');
   ok(/身高/.test(describeActorSpec(n)), '高精度基底摘要仍可描述');
 }
@@ -72,7 +73,7 @@ const eq = (a, b, m) => ok(String(a) === String(b), m + '（实际：' + JSON.st
 // ---- 4) Host / Client 接线 ----
 {
   const host = readFileSync(path.join(ROOT, 'index.js'), 'utf8');
-  for (const s of ['actorHighPackRoots', 'actorHighPackRead', 'actorHighStatus', '/api/actor-high-asset', 'DSH_IC_ACTOR_HIGH_PACK', 'actorHighPackDir']) {
+  for (const s of ['builtin-actors', 'readActorPackAt', 'actorHighStatus', '/api/actor-high-asset']) {
     ok(host.includes(s), 'Host 缺高精度资产接线：' + s);
   }
   ok(/pack\.pack\.files\.includes\(rel\)/.test(host), 'Host 高精度路由必须只允许 manifest 声明文件');
@@ -83,33 +84,53 @@ const eq = (a, b, m) => ok(String(a) === String(b), m + '（实际：' + JSON.st
     ok(client.includes(s), 'Client 缺高精度接线：' + s);
   }
   ok(/highActor\s*\?\s*h\(HighActorPreview/.test(client), 'ActorEditor 在高精度基底时应渲染 HighActorPreview');
-  for (const s of ['__default__', "n.base = 'low'", 'highActorFromId', 'actor-high-missing']) {
-    ok(client.includes(s), '高精度默认/显式轻量回退接线缺失：' + s);
+  for (const s of ['dsh-cast-01', 'highActorFromId', 'actor-high-missing']) {
+    ok(client.includes(s), '内置高精度模型接线缺失：' + s);
   }
-  ok(/rawBase === 'vitruvian'/.test(client) && /!rawBase/.test(client), '旧演员（legacy/vitruvian）打开时应默认升级为高精度基底');
-  ok(/if \(highActor\) \{[\s\S]{0,500}highAssetUrl\(highActor\.file\)/.test(client), '高精度模式导出 GLB 应下载原始 Game-ready PBR GLB');
+  ok(!client.includes('actor-low-base'), '编辑器不应显示已移除的轻量基底按钮');
+  const highExport = client.slice(client.indexOf('const exportPbrGlb ='), client.indexOf('const pack = await loadActorPack()', client.indexOf('const exportPbrGlb =')));
+  ok(/viewer\.current\.setSpec\(actorRenderSpec\(draft\)\)[\s\S]*await viewer\.current\.exportGlb\(nm\)/.test(highExport),
+    '高精度导出前必须将当前编辑草稿送给渲染器，并调用它的 GLB 导出函数');
+  ok(!/highAssetUrl\(highActor\.file\)/.test(highExport), '高精度导出不能回退到下载未编辑的原始 GLB');
   ok(/if \(highActor\) \{[\s\S]{0,500}actorHighShot\(highActor, sp/.test(client), '高精度模式参考帧应来自高精度 viewer');
 }
 
-// ---- 5) 本地资产包（存在才查，不强制 CI/他机存在） ----
+// ---- 5) 插件必须随附真实的高精度模型和清单 ----
 {
-  const packDirs = [
-    process.env.DSH_IC_ACTOR_HIGH_PACK,
-    'D:/HumanoitData/PluginPack/high-actors',
-    path.join(process.env.HUMANOIT_PREVIEW_HOME || '', 'PluginPack', 'high-actors'),
-  ].filter(Boolean);
-  const found = packDirs.find((d) => existsSync(path.join(d, 'manifest.json')));
-  if (found) {
-    const m = JSON.parse(readFileSync(path.join(found, 'manifest.json'), 'utf8'));
-    ok(m.version === 1 && Array.isArray(m.actors) && m.actors.length >= 1, '本地高精度资产包 manifest 非法');
-    for (const a of m.actors) {
-      const f = path.join(found, a.file);
-      ok(existsSync(f) && statSync(f).size > 1024 * 1024, '本地高精度模型缺失或过小：' + a.file);
+  const dir = path.join(ROOT, 'builtin-actors');
+  const manifest = path.join(dir, 'manifest.json');
+  ok(lstatSync(dir).isDirectory() && lstatSync(manifest).isFile(), '内置演员目录与清单不能是链接');
+  const m = JSON.parse(readFileSync(manifest, 'utf8').replace(/^\uFEFF/, ''));
+  ok(m.version === 1 && Array.isArray(m.actors) && m.actors.length >= 1, '内置高精度资产包 manifest 非法');
+  ok(m.actors.some(a => a.id === 'dsh-cast-01' && a.file === 'dsh-cast-01.glb'), '内置清单缺少 DSH Cast 01 模型');
+  for (const a of m.actors) {
+    const f = path.join(dir, a.file);
+    const st = lstatSync(f);
+    ok(st.isFile() && st.size > 1024 * 1024, '内置高精度模型必须是完整文件：' + a.file);
+    if (a.id !== 'dsh-cast-01' || a.file !== 'dsh-cast-01.glb' || !st.isFile()) continue;
+    eq(a.label, 'DSH Cast 01 · 高精度', '内置模型标签不符');
+    const bytes = readFileSync(f);
+    eq(bytes.length, a.bytes, '模型大小与清单不一致');
+    for (const algorithm of ['sha256', 'md5']) {
+      eq(createHash(algorithm).update(bytes).digest('hex'), a[algorithm], algorithm + ' 与清单不一致');
     }
-    console.log('  · 已检测到本地高精度资产包：' + found + '（' + m.actors.length + ' 个模型）');
-  } else {
-    console.log('  · 未检测到本地高精度资产包（外部资产不随仓库分发；有包再启用高精度基底）');
+    const { json } = inspectHighGlb(bytes.buffer);
+    const scene = json.scenes[json.scene ?? 0];
+    eq(scene.name, 'DSH Cast 01', '内置模型场景名不符');
+    ok(scene.nodes.some(i => json.nodes[i]?.name === 'DSH Cast 01'), '内置模型根节点名不符');
+    const surface = json.meshes.find(m => m.primitives.some(p => /Character surface/.test(json.materials[p.material]?.name || '')));
+    const targets = surface?.extras?.targetNames || [];
+    eq(targets.length, a.shapes, 'DSH Cast 01 实际形态键数与清单不一致');
+    eq(json.skins[0].joints.length, a.bones, 'DSH Cast 01 实际骨骼数与清单不一致');
+    eq(json.images.length, a.textures, 'DSH Cast 01 内嵌贴图数与清单不一致');
+    ok([...json.images, ...json.buffers].every(item => !item.uri || item.uri.startsWith('data:')), 'DSH Cast 01 模型不能依赖外部贴图或缓冲区');
+    const mapped = Object.values(HF_MORPH_MAP).flatMap(Object.keys);
+    ok(mapped.every(k => targets.includes(k)), '预设表情引用了 DSH Cast 01 缺失的形态键');
+    const morphs = Object.fromEntries([...targets, ...Object.keys(HF_MORPH_MAP)].map(k => [k, .5]));
+    eq(Object.keys(normalizeActorSpec({ base: 'high:dsh-cast-01', morphs }).morphs).length, Object.keys(morphs).length,
+      '保存时不能截断已有表情与 ARKit 混合通道');
   }
+  console.log('  · 已检查 builtin-actors 内置高精度演员（' + m.actors.length + ' 个模型）');
 }
 
 if (errs.length) {

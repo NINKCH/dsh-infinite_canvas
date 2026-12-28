@@ -3,6 +3,15 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createSculptor, createDeformer, hfBodyDefaults } from './actor-high-sculpt.js';
+import { buildWardrobe, tintWardrobe } from './actor-high-wardrobe.js';
+import { buildHighHair } from './actor-high-hair.js';
+import { createComplexion } from './actor-high-complexion.js';
+import { prepareExpression } from './actor-high-expression.js';
+import { inspectHighGlb, exportHighGlb } from './actor-high-export.js';
+import { actorMorphGroups } from '../assets/actors/actor-kit.js';
+export { BODY_SHAPE_DOMAIN } from '../actor-spec.js';
+export { hfBodyDefaults, inspectHighGlb };
 
 export { THREE };
 
@@ -44,6 +53,7 @@ export const HF_MORPH_MAP = {
   ey_eh_uh_04: { jawOpen: 0.28, mouthStretchLeft: 0.35, mouthStretchRight: 0.35 },
 };
 
+export const HF_EXPRESSION_GROUPS = actorMorphGroups(Object.keys(HF_MORPH_MAP));
 /** 把 actorSpec.morphs（Vitruvian 命名）转换成 ARKit 目标权重（0..1） */
 export function hfMorphWeights(weights) {
   const out = {};
@@ -51,7 +61,7 @@ export function hfMorphWeights(weights) {
   for (const [name, raw] of Object.entries(weights)) {
     const w = Math.max(0, Math.min(1, Number(raw) || 0));
     if (w <= 0) continue;
-    const map = HF_MORPH_MAP[name];
+    const map = Object.hasOwn(HF_MORPH_MAP, name) ? HF_MORPH_MAP[name] : null;
     if (!map) continue;
     for (const [target, mult] of Object.entries(map)) {
       out[target] = Math.max(0, Math.min(1, (out[target] || 0) + w * mult));
@@ -127,11 +137,134 @@ export function hfGradeImageData(data, width, height, style) {
  * 显示在传入的 2D canvas 上（内部离屏 WebGL canvas 渲染后拷贝 + 像素风格处理）。
  * 方法：load(url/ArrayBuffer, meta?) / setStyle / setMorphs / setRotation / setZoom / setHeight / draw(w,h) / dispose
  */
+function disposeTree(group) {
+  const resources = new Set();
+  group?.traverse(o => {
+    if (!o.isMesh) return;
+    resources.add(o.geometry);
+    if (o.skeleton) resources.add(o.skeleton);
+    for (const mat of [].concat(o.material)) {
+      resources.add(mat);
+      for (const value of Object.values(mat)) if (value?.isTexture) resources.add(value);
+    }
+  });
+  for (const item of resources) item?.dispose();
+}
+
+// Keep accessory rest positions in the same coordinates as the source meshes.
+// The same non-accumulating sculptor updates their normals and tangents too.
+function fitLayer(group, head) {
+  const flat = new THREE.Group();
+  group.updateMatrixWorld(true);
+  const meshes = [];
+  group.traverse(mesh => { if (mesh.isMesh) meshes.push(mesh); });
+  const originals = new Set();
+  for (const mesh of meshes) {
+    originals.add(mesh.geometry);
+    mesh.geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld);
+    mesh.position.set(0,0,0); mesh.quaternion.identity(); mesh.scale.setScalar(1);
+    if (head || /crown|glasses|earring/i.test(mesh.name)) mesh.userData.bone = 'Head';
+    flat.add(mesh);
+  }
+  for (const g of originals) g.dispose();
+  return { group: flat, sculptor: createSculptor(THREE, flat) };
+}
+
+export async function createHighModel(buffer) {
+  const { wrapperIndex } = inspectHighGlb(buffer);
+  const loader = new GLTFLoader();
+  const gltf = await loader.parseAsync(buffer, '');
+  const root = gltf.scene;
+  // The viewer controls physical height separately from bind-space editing.
+  if (wrapperIndex != null) root.children[0].scale.setScalar(1);
+  root.updateMatrixWorld(true);
+  const model = new THREE.Group();
+  model.add(root);
+  const sculptor = createSculptor(THREE, root);
+  const meshes = [], channels = new Set(), layers = new Map(), complexions = new Map();
+  const expressions = new Map(), geometries = new Set();
+  const shared = new Set();
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    if (geometries.has(o.geometry)) shared.add(o.geometry);
+    geometries.add(o.geometry);
+  });
+  let last = '', deform = createDeformer({});
+  let naturalHeight = 1.688, scale = 1;
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    o.frustumCulled = false;
+    meshes.push(o);
+    if (o.morphTargetDictionary) for (const k of Object.keys(o.morphTargetDictionary)) channels.add(k);
+    if (!shared.has(o.geometry)) expressions.set(o, prepareExpression(o));
+    if (/character surface/i.test(o.material.name)) {
+      complexions.set(o, { apply: createComplexion(THREE, o), original: o.material.color.clone() });
+      // Measure the rest mesh only. The precomputed GLTF box includes morph extremes.
+      const { min, max } = new THREE.Box3().setFromBufferAttribute(o.geometry.getAttribute('position'));
+      if (max.y - min.y > .7) naturalHeight = max.y - min.y;
+    }
+  });
+  function applyMorphs(weights) {
+    const target = hfMorphWeights(weights);
+    for (const o of meshes) {
+      if (!o.morphTargetDictionary) continue;
+      for (const [k,i] of Object.entries(o.morphTargetDictionary)) {
+        o.morphTargetInfluences[i] = clamp01((target[k] || 0) + (Number(weights?.[k]) || 0));
+      }
+      expressions.get(o)?.();
+    }
+  }
+  function updateLayer(id, key, build, spec) {
+    let layer = layers.get(id);
+    if (!layer || layer.key !== key) {
+      const next = fitLayer(build(THREE, spec, root), id === 'hair');
+      if (layer) { model.remove(layer.group); layer.sculptor.dispose(); disposeTree(layer.group); }
+      layer = { ...next, key };
+      layers.set(id, layer);
+      model.add(layer.group);
+    }
+    layer.sculptor.apply(spec);
+  }
+  function setSpec(spec = {}) {
+    const { colors = {}, body, face, outfit, accessories, hair, showHair } = spec;
+    const key = JSON.stringify([colors,body,face,spec.skin,outfit,accessories,hair,showHair]);
+    scale = Math.max(1, Math.min(2.2, Number(spec.height) || naturalHeight)) / naturalHeight;
+    model.scale.setScalar(scale);
+    if (key !== last) {
+      deform = createDeformer(spec);
+      sculptor.apply(spec);
+      tintWardrobe(THREE, spec, root);
+      for (const [m, complexion] of complexions) {
+        complexion.apply(spec.skin);
+        m.material.color.set(colors.skin || spec.skin?.tone || '#ffffff').lerp(new THREE.Color(1,1,1), .18)
+          .multiply(complexion.original);
+      }
+      updateLayer('hair', JSON.stringify([hair,showHair,colors.hair]), buildHighHair, spec);
+      updateLayer('clothes', JSON.stringify([outfit,accessories,colors.top,colors.bottom,colors.shoes,body?.preset]), buildWardrobe, spec);
+      last = key;
+    }
+    applyMorphs(spec.morphs);
+  }
+  return {
+    model, setSpec, applyMorphs, naturalHeight, channels: [...channels],
+    point(x,y,z) { return new THREE.Vector3(...deform(x,y,z)).multiplyScalar(scale); },
+    exportGlb(name) {
+      return exportHighGlb(buffer, gltf, [...layers.values()].flatMap(l => l.group.children), scale, name);
+    },
+    dispose() {
+      sculptor.dispose();
+      for (const layer of layers.values()) layer.sculptor.dispose();
+      layers.clear();
+      disposeTree(model);
+    },
+  };
+}
+
 export function createHighActorRenderer(displayCanvas, opts = {}) {
   if (!displayCanvas || typeof displayCanvas.getContext !== 'function') throw new Error('缺少显示 canvas');
   let renderer = null, scene = null, camera = null, pivot = null, envTex = null, ready = false;
   let naturalHeight = 1.7, height = 1.7, style = 'live', rot = 0, zoom = 1, weights = {}, meta = {};
-  let meshes = [];
+  let fitted = null, focus = 'body';
   let width = Math.max(2, displayCanvas.width || 600), heightPx = Math.max(2, displayCanvas.height || 800);
   let glCanvas = null;
 
@@ -168,58 +301,30 @@ export function createHighActorRenderer(displayCanvas, opts = {}) {
       buffer = await r.arrayBuffer();
     } else if (src instanceof ArrayBuffer) buffer = src;
     else throw new Error('load 需要 URL 或 ArrayBuffer');
-    const gltf = await new GLTFLoader().parseAsync(buffer, '');
-    const root = gltf.scene;
-    root.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(root);
-    const size = box.getSize(new THREE.Vector3());
-    const center = box.getCenter(new THREE.Vector3());
-    naturalHeight = size.y > 0.1 ? size.y : 1.7;
+    const next = await createHighModel(buffer);
+    if (pivot) { scene.remove(pivot); fitted.dispose(); }
+    fitted = next;
+    naturalHeight = fitted.naturalHeight;
     height = Number(meta.height) > 0.5 ? Number(meta.height) : naturalHeight;
-    root.position.x -= center.x; root.position.z -= center.z; root.position.y -= box.min.y;
     pivot = new THREE.Group();
-    pivot.add(root);
+    pivot.add(fitted.model);
     scene.add(pivot);
-    meshes = [];
-    root.traverse((o) => {
-      if (o.isMesh || o.isSkinnedMesh) {
-        o.frustumCulled = false;
-        meshes.push(o);
-        if (o.isSkinnedMesh && o.skeleton && typeof o.skeleton.pose === 'function') o.skeleton.pose();
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) { if (!m) continue; if (m.map) m.map.colorSpace = THREE.SRGBColorSpace; if (m.alphaTest == null && /lash|brow|hair/i.test(m.name || '') && m.transparent) m.depthWrite = false; }
-      }
-    });
-    if (gltf.scene) gltf.scene.updateMatrixWorld(true);
     ready = true;
-    applyMorphs();
-    return { height: naturalHeight, meshes: meshes.length, meta };
-  }
-
-  function applyMorphs() {
-    const target = hfMorphWeights(weights || {});
-    for (const o of meshes) {
-      const dict = o.morphTargetDictionary, inf = o.morphTargetInfluences;
-      if (!dict || !inf) continue;
-      for (const k of Object.keys(dict)) {
-        const idx = dict[k];
-        if (idx !== undefined) inf[idx] = target[k] || 0;
-      }
-    }
+    fitted.applyMorphs(weights);
+    return { height: naturalHeight, channels: fitted.channels, meta };
   }
 
   function updateCamera() {
     const aspect = width / Math.max(1, heightPx);
     camera.aspect = aspect;
-    camera.fov = 30;
+    camera.fov = focus === 'face' ? 21 : focus === 'portrait' ? 14 : 18;
     camera.updateProjectionMatrix();
     const vf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const distV = height * 1.86;
-    const distH = (height * 1.02) / (2 * vf * aspect);
-    const dist = Math.max(distV, distH) / Math.max(0.4, zoom);
-    camera.position.set(0, height * 0.54, dist);
-    camera.lookAt(0, height * 0.5, 0);
-    if (pivot) pivot.scale.setScalar(height / naturalHeight);
+    const [center, vertical, horizontal] = focus === 'face' ? [.926, .228, .19]
+      : focus === 'portrait' ? [.843, .398, .29] : [.51, 1.17, .68];
+    const dist = height * Math.max(vertical, horizontal / aspect) / (2 * vf * zoom);
+    camera.position.set(0, height * center, dist);
+    camera.lookAt(0, height * center, 0);
   }
 
   function draw(w, h) {
@@ -230,9 +335,7 @@ export function createHighActorRenderer(displayCanvas, opts = {}) {
     }
     if (displayCanvas.width !== width) displayCanvas.width = width;
     if (displayCanvas.height !== heightPx) displayCanvas.height = heightPx;
-    if (glCanvas.width !== width) glCanvas.width = width;
-    if (glCanvas.height !== heightPx) glCanvas.height = heightPx;
-    renderer.setSize(width, heightPx, false);
+    if (glCanvas.width !== width || glCanvas.height !== heightPx) renderer.setSize(width, heightPx, false);
     renderer.setViewport(0, 0, width, heightPx);
     updateCamera();
     if (pivot) pivot.rotation.y = rot;
@@ -248,21 +351,31 @@ export function createHighActorRenderer(displayCanvas, opts = {}) {
   }
 
   function dispose() {
-    try { if (scene) scene.traverse((o) => { if (o.isMesh) { o.geometry?.dispose?.(); const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) { if (!m) continue; for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'alphaMap', 'aoMap']) { try { m[k]?.dispose?.(); } catch { /* ignore */ } } try { m.dispose?.(); } catch { /* ignore */ } } } }); } catch { /* ignore */ }
+    fitted?.dispose(); fitted = null;
     try { envTex?.dispose?.(); } catch { /* ignore */ }
     try { renderer?.dispose?.(); } catch { /* ignore */ }
     try { renderer?.forceContextLoss?.(); } catch { /* ignore */ }
-    renderer = null; scene = null; camera = null; pivot = null; meshes = []; ready = false;
+    renderer = null; scene = null; camera = null; pivot = null; ready = false;
   }
 
   return {
     load,
     setStyle(v) { style = hfNormalizeStyle(v); },
     getStyle() { return style; },
-    setMorphs(w) { weights = w && typeof w === 'object' ? w : {}; if (ready) applyMorphs(); },
+    setMorphs(w) { weights = w && typeof w === 'object' ? w : {}; if (ready) fitted.applyMorphs(weights); },
+    setSpec(spec) {
+      height = Number(spec.height) || naturalHeight;
+      fitted.setSpec(spec);
+    },
+    setFocus(id) { focus = id; },
+    project(x,y,z) {
+      const v = fitted.point(x,y,z).applyMatrix4(pivot.matrixWorld).project(camera);
+      return [(v.x+1)*50, (1-v.y)*50];
+    },
+    exportGlb(name) { return fitted.exportGlb(name); },
     setRotation(v) { rot = Number(v) || 0; },
     setZoom(v) { zoom = Math.max(0.45, Math.min(3, Number(v) || 1)); },
-    setHeight(v) { const n = Number(v); if (Number.isFinite(n) && n > 0.5) height = n; },
+    setHeight(v) { const n = Number(v); if (Number.isFinite(n) && n > 0.5) { height = n; if (fitted) fitted.model.scale.setScalar(n / naturalHeight); } },
     draw,
     dispose,
     isReady() { return ready; },

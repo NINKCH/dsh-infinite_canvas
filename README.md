@@ -98,6 +98,18 @@ Built for long-running series: **one workspace = one project, one session = one 
 - **Project memory keeps 100 episodes continuous.** Each episode's canvas has its own memory (plot decisions, character-state changes, foreshadowing ledger) plus a project-level scheduling index (titles / summaries / keywords / status). The agent is bound by skill discipline to read the index before writing an episode and write its memory back at every milestone, so episode 47 never re-invents what episode 12 decided. Browse any episode's memory in the canvas's **记忆** tab.
 - **Everything lives in the workspace.** `project.json`, `canvases/`, `memory/`, `bindings.json` sit inside `<workspace>/.infinite-canvas/` — copy the folder, move the series. (Media files stay in the plugin's data root.)
 
+## High-detail AI actors
+
+Open an actor template in **Edit look** or create a 3D actor in the library. The six templates have distinct proportions, faces, expressions, hair and costumes on a shared Petite rig. Saving a template creates a personal copy. Choose the base look to edit the actor, or save an alternate look to change only that variant. Applying a look renders a 900×1200 reference and can connect it to a selected image or video node.
+
+The plugin reads `builtin-actors/manifest.json` and `builtin-actors/dsh-cast-01.glb` relative to its own installation. New actors use the built-in `DSH Cast 01` model by default. You can also set `base` to `high:dsh-cast-01`. High-detail editing requires WebGL 2. ActorKit remains available as a lightweight fallback.
+
+Run `npm pack` in the plugin root to create a local archive with the model. The prepack check verifies the model size and SHA-256. Test the archive in isolation with `node scripts/test-actor-install.mjs <archive.tgz>`. The bundled model is an initial local asset for private use; do not upload the archive or model to a public registry. Keep this archive and model private.
+
+The editor supports face landmarks, body proportions, complexion, strand groups, fitted outerwear, jewelry and expression channels. PBR GLB export retains the edited mesh, skinning, textures and expressions. Image styles apply to previews and reference frames. Check garment fit after extreme changes to body shape or pose.
+
+For pattern design, detailed grooming and simulation, the optional **Open Humanoit** button starts an existing local preview on port 5848. In a development checkout the plugin detects a built sibling `../_refs/humanoit`. For other installations set `DSH_IC_HUMANOIT_DIR` to a trusted local editor build. Some native tools need Companion. Save the editable `.humanoit` project separately. To bring a baked result into the canvas, import a self-contained Game-ready GLB with a rig and expression targets (up to 256 MB). Imported files stay in the current browser's IndexedDB. Projects and edit history are separate. User imports and project files stay outside the package.
+
 ## 3D Director Stage (previz)
 
 A blocking & previz workspace that lives inside the same project: place real glTF characters and set dressing, frame them with real cameras, and send the result back to the canvas as an image or video node.

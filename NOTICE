@@ -62,6 +62,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 GLTFLoader and RoomEnvironment are part of the three.js distribution and are
-bundled under the same MIT license above. The Humanoit-derived high-precision
-character GLBs are NOT part of this package; they stay in a user-local asset
-pack with their own publisher terms (local personal research only).
+bundled under the same MIT license above.
+
+This local build includes builtin-actors/dsh-cast-01.glb, exported from
+Humanoit 1.2.0 Petite. The model retains its separate terms. Its source
+manifest specifies local personal research only and prohibits redistribution.
+See builtin-actors/manifest.json for provenance.

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "dsh-cast",
+  "title": "DSH Cast · 内置高精度演员",
+  "note": "DSH Cast 01 · A 姿势，内嵌 PBR 贴图，支持 51 个表情通道。",
+  "actors": [
+    {
+      "id": "dsh-cast-01",
+      "label": "DSH Cast 01 · 高精度",
+      "file": "dsh-cast-01.glb",
+      "bytes": 66367160,
+      "sha256": "4dd03bb064ab5ef4d69b3bcb2c9f97da40dec7d44efffae5976db5fcaf3848bc",
+      "md5": "dc36a910e1159e20a9987fd53584d8ba",
+      "height": 1.688,
+      "bones": 52,
+      "shapes": 51,
+      "textures": 26,
+      "textureSize": 1024,
+      "source": "DSH Cast 01 (A-pose, Mixamo rig, ARKit-compatible shapes, embedded PBR textures)"
+    }
+  ]
+}

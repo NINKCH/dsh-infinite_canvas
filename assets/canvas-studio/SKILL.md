@@ -35,13 +35,10 @@ brief → bible → assets → script → storyboard → shots_ready → generat
   绝不用 override 绕过用户没同意的事。
 - **显式推进/回退**：`canvas_production_advance`（必须带 reason）；日常推进自动，不需要调它。
 - **视频单价**：`canvas_production_set_price`（用户说"设置视频单价 X 元/秒"时调用）；自动创作预算单与批量执行估算共用，0 = 清除。单价不进预算指纹——改价不影响已批准的预算单。
-- **AI 演员（0.22 起）**：`canvas_actor_render` —— 校验/归一化 actorSpec（体型/肤色/五官/发型/服装/配饰/造型），返回中文摘要与预览机位数。建演员流水线里每次改 spec 后调用；像素三视图由画布渲染（创作台 → AI 演员）。
-- **AI 建演员流水线（100% AI 可完成）**：
-  `canvas_actor_draft`（一句话 + 参考图 assetIds ≤4 → 多模态造型师产 spec，编造 id 自动回退并告知）
-  → `canvas_actor_render`（结构预检：校验/摘要/机位；改 spec 后每次调用）
-  → `canvas_actor_save`（存入 AI 演员库，name + actor.spec 必填，styles ≤12）
-  → `canvas_actor_list`（列库拿 id）→ `canvas_actor_style`（造型库：add/rename/remove/apply，
-  同一演员换装拍不同剧；apply 返回深合并 spec 不落库）。参考图来源：`canvas_import_asset`（本地/URL）或 `canvas_list_assets`。
+- **AI 演员** 使用 `canvas_actor_draft` 将需求和可选参考图转成外观参数。带图时传 projectId 和本项目最多 4 个图片 assetIds，可从 `canvas_import_asset` 或 `canvas_list_assets` 获取。按返回的 note 说明跳过了哪些图。
+  - 用 `body.preset` 和 `body.shape` 定体型，`face` 定五官，`skin` 定肤色和妆容，`hair.groom` 定发束，`outfit.cut` 定剪裁，`accessories` 定首饰。复用演员时保留原基底和身份特征。新演员省略 `base` 或设置 `base: "high:petite"` 即可使用内置高精度模型。插件会相对安装目录读取 `builtin-actors/manifest.json` 和 `builtin-actors/petite-game.glb`，无需查找外部文件、导入模型或启动 Humanoit。
+  - 改动后用 `canvas_actor_render` 预检参数和机位，再用 `canvas_actor_save` 保存 name 和 actor.spec。到「创作台 → AI 演员 → 对话创建」查看实际模型和三视图。预检只返回数据，不能据此声称已出图。
+  - 用 `canvas_actor_list` 查 id，`canvas_actor_style` 管理最多 12 套造型。只把变动字段写入 specOverride，apply 返回合并结果且不改基准。使用「应用至画布」可以把选中的高精度造型作为本地参考图接入目标节点。
 - **3D-BOX 场景脚本（0.22 起）**：`canvas_director_stage action=script` —— 像写游戏一样直接创建预演：
   `stage.character/move/prop/camera/duration/seed`（限 64KB、禁无界循环与网络/DOM，同种子确定）；
   编译产物仍是 spec（走白名单）。复杂走位/多角色时序/精确节奏用 script，一句话快速搭景用 brief。
@@ -108,8 +105,8 @@ brief → bible → assets → script → storyboard → shots_ready → generat
     术语统一：「大特写」「调度」；motion 写「起点→方式→终点」（勘误表见 canvas-craft）。
 18. **多画布**：`canvas_list_projects` 列出 `canvasId` 清单；用户指明画布时所有工具**显式带 `canvasId`**；
     资产与设定集按项目共享，不重复建。
-19. **记忆先行 + 会话=画布**：开工先 `canvas_my_canvas` 自证「我是哪一集」；绑定会话**代码级禁止**
-    跨画布/跨项目（确需切换请用户先解绑）；写本集前 `canvas_read_memory`（先调度索引后本集正文；
+19. **记忆先行与会话绑定**。开工先用 `canvas_my_canvas` 核对当前集。会话绑定后代码级禁止跨画布或跨项目操作。
+    确需切换请用户先解绑。写本集前 `canvas_read_memory`（先调度索引后本集正文；
     设定集存静态、记忆存动态）；收尾必 `canvas_write_memory`（title/summary≤120 字/keywords/body/status）。
 
 ## 三、标准工作流
