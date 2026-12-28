@@ -6,32 +6,28 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-28
+
 ### Added
-- **AI actors: high-precision local Humanoit asset pack (66 MB Game-ready PBR
-  GLB) with a bundled three.js viewer.** When a local pack is present
-  (`DSH_IC_ACTOR_HIGH_PACK`, `config.actorHighPackDir`,
-  `%HUMANOIT_PREVIEW_HOME%/PluginPack/high-actors` or
-  `D:/HumanoitData/PluginPack/high-actors`), new actors default to the
-  high-precision `Petite · 高精度` base, and existing actors can switch to it
-  under `外观 → 模型基底`. The viewer (`assets/actors/actor-high.js`, bundled
-  three.js r181 + GLTFLoader + RoomEnvironment) renders the embedded-texture
-  PBR skinned GLB (481k triangles, 52 bones, 51 ARKit facial shapes) at
-  interactive speed, maps the existing 26 actor morph sliders onto ARKit
-  targets, and offers live/model3d/anime2d post-processing on the same mesh.
-  Reference-frame export and `Export full-color PBR GLB` work in high mode:
-  the latter downloads the original full-color PBR Game-ready GLB with
-  skeleton and shapes. Humanoit-derived GLBs stay in the local external pack
-  (personal research only, never in git or npm); the plugin only bundles MIT
-  three.js code with notices. Host adds `actorHighStatus` and a manifest-
-  allowlisted `/api/actor-high-asset` route.
+- **High-detail actor editor.** The bundled three.js viewer uses the
+  built-in `DSH Cast 01` model for 18 facial controls,
+  draggable landmarks, 12 body presets with 15 measurements, complexion,
+  procedural hair and individual locks, tailoring, footwear and jewelry.
+  Edited GLBs preserve the rig, facial targets and embedded PBR textures.
+- **Local studio handoff.** Open a trusted Humanoit preview on demand and
+  import a self-contained Game-ready GLB into browser storage. The host serves
+  only files listed in the built-in manifest. User imports stay in the browser.
+- **Self-contained local install.** The plugin loads `high:dsh-cast-01` from
+  its own
+  `builtin-actors/` directory. Local npm archives include the model and its
+  manifest. Packaging checks file size and SHA-256. The model is marked for
+  personal research only and the publish hook rejects redistribution.
 
 ### Changed
-- **Actor library: installed high-precision bases are preferred for new
-  actors.** Saved actors keep their explicit `base` (`vitruvian` remains the
-  lightweight WebGL1 ActorKit path with procedural hair/outfit/jewellery;
-  `high:<id>` routes thumbnail, import-card and reference-frame rendering to
-  the local high-precision viewer). High-precision mode hides the
-  procedural-only tabs and shows where those edits belong (Humanoit export).
+- **Actor library.** Six templates now have distinct looks, bilingual bios and
+  wardrobe variants. New and legacy actors prefer the built-in base. An
+  explicit `low` base keeps ActorKit. A high-detail look can be added to the
+  canvas as a portrait reference with its links and prompt in one undo step.
 
 ### Fixed
 - **Existing actors and canvas cards now switch to the installed
