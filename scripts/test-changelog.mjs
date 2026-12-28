@@ -151,6 +151,7 @@ const COVERAGE = [
 { sha: 'b87d2da', keys: [/three full-color styles|full-color PBR GLB export|procedural new geometry/i] },
 { sha: 'a391e0b', keys: [/high-precision local Humanoit asset pack|bundled three\.js viewer|ARKit morph/i] },
 { sha: 'cc0df81', keys: [/Existing actors and canvas cards now switch|base:"low"|missing-pack notice/i] },
+{ sha: 'ff184f8', keys: [/DSH Cast 01 high-detail editor|builtin-actors|edited-GLB export/i] },
 ];
 // 逐 sha 的覆盖文本校验在 §7 按「当前分支 main..HEAD」过滤后执行；
 // 这里不直接遍历整张历史清单，避免 main 功能分支被 dev 的旧清单误伤。
