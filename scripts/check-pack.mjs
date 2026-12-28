@@ -15,7 +15,13 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+const BUILTIN_ACTOR_FILES = new Set([
+  'builtin-actors/manifest.json',
+  'builtin-actors/dsh-cast-01.glb',
+  'builtin-actors/verify.mjs',
+]);
 const REQUIRED = [
+  ...BUILTIN_ACTOR_FILES,
   'skills.js',
   'skills/director-workshop/SKILL.md',
   'package.json',
@@ -40,6 +46,7 @@ const REQUIRED = [
   'locale/zh.json',
   'assets/canvas-studio/SKILL.md',
   'assets/actors/actor-kit.js',
+  'assets/actors/actor-high.js',
   'assets/canvas-director/SKILL.md',
   'assets/canvas-director/manifest.json',
   'assets/canvas-director/pack.js',
@@ -261,14 +268,16 @@ for (const req of REQUIRED) {
   present.has(req) ? ok('包含 ' + req) : fail('缺少必打包文件：' + req);
 }
 for (const f of files) {
+  if (BUILTIN_ACTOR_FILES.has(f)) continue;
   if (!ALLOWED.test(f)) fail('清单外文件混入包内：' + f);
+  if (/(?:^|\/)high-actors\/|(?:^|\/)petite-game\.glb$|\.humanoit$/i.test(f)) fail('额外演员资产混入包内：' + f);
 }
 for (const f of files) {
   if (f.startsWith('.git') || f.startsWith('.github/') || f.startsWith('scripts/') || f.startsWith('node_modules/')) {
     fail('不该发布的路径进入包内：' + f);
   }
 }
-ok(`共 ${files.length} 个文件将发布（${data.filename || ('包 ' + data.name + '@' + data.version)}）`);
+ok(`共 ${files.length} 个文件将打包（${data.filename || ('包 ' + data.name + '@' + data.version)}）`);
 if (data.version !== pkg.version) fail(`pack 版本 ${data.version} 与 package.json ${pkg.version} 不一致`);
 if (data.name !== pkg.name) fail(`pack 名 ${data.name} 与 package.json ${pkg.name} 不一致`);
 

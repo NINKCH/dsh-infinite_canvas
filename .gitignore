@@ -8,3 +8,4 @@ publish-auth-url.txt
 publish-out.txt
 .worktrees/
 .superpowers/
+/dist/*.tgz

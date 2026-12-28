@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import process from 'node:process';
 
@@ -17,9 +18,10 @@ const ok = (c, m) => { if (!c) errs.push(m); };
 const tools = [];
 const providers = [];
 const fakeSkills = { registerProvider: (fn) => { providers.push(fn()); return () => {}; } };
+const services = new Map([['skills', fakeSkills]]);
 const fakeCtx = {
   effect(fn) { fn(); return () => {}; },
-  get(name) { return name === 'skills' ? fakeSkills : undefined; },
+  get(name) { return services.get(name); },
   webServer: { register: () => () => {} },
   tools: { register: (def) => { tools.push(def); return () => {}; } },
 };
@@ -33,6 +35,85 @@ try {
 }
 
 const byName = new Map(tools.map((t) => [t.name, t]));
+
+// 使用临时项目的真实 PNG 走导入、资产读取、宿主附件与多模态消息链路。
+// 模型和附件服务均为内存桩，测试不访问任何视觉服务。
+async function checkVisionDraft(draft) {
+  const I = mod._internals;
+  const data = path.join(SANDBOX, 'vision');
+  I.setDataRoot(data);
+  const { projectId } = I.canvasCreateProject({ name: '试装' });
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+  const file = path.join(SANDBOX, 'reference.png');
+  fs.writeFileSync(file, png);
+  const { assetId } = await byName.get('canvas_import_asset').execute({ projectId, path: file }, {});
+  const brief = '依照参考图设计一位穿夹克的成年女记者';
+  const calls = [], attachments = [];
+  services.set('attachments', {
+    async saveImage(image) {
+      attachments.push(image);
+      return { id: 'ref-' + attachments.length };
+    },
+  });
+  services.set('llm', {
+    listProviders: () => [{ id: 'mock' }],
+    listModels: () => [{ id: 'local-vision' }],
+    async *stream(options) {
+      calls.push(options);
+      yield { type: 'text-delta', text: JSON.stringify({
+        body: { preset: 'female_slim', h: 1.72, shape: { shoulder: 2, legLength: .2, armLength: -.11 } },
+        face: { cheekFullness: .4, eyeTilt: -2, bogus: .8 }, skin: { maturity: .3, blush: 4 },
+        hair: { style: 'long', color: '#3344AA', groom: { curl: .55, locks: [{ azimuth: 1, sweep: 2, tint: '#ACDEFF' }] } },
+        outfit: { top: 'jacket', cut: { collar: 'lapel', sleeve: .9, roughness: -.6 } },
+        accessories: [{ kind: 'necklace', length: .3, size: 2 }],
+      }) };
+      yield { type: 'finish', reason: { kind: 'stop' } };
+    },
+  });
+  try {
+    const result = await draft.execute({ projectId, brief, assetIds: [assetId] }, {});
+    ok(result.ok && calls.length === 1, '本地参考图应只调用一次视觉模型，实际 ' + result.text);
+    ok(attachments.length === 1 && attachments[0].mediaType === 'image/png' && png.equals(attachments[0].data) && /\.png$/i.test(attachments[0].name),
+      '附件应保留导入的 PNG 字节、扩展名和 MIME');
+    const blocks = calls[0]?.messages.find(m => m.role === 'user')?.content || [];
+    ok(blocks.some(b => b.type === 'text' && b.text.includes(brief))
+      && blocks.some(b => b.type === 'image' && b.attachment.id === 'ref-1'), '模型应同时收到原始需求和对应图片附件');
+    for (const key of ['legLength', 'cheekFullness', 'maturity', 'hair.groom', 'locks', 'outfit.cut', 'necklace']) {
+      ok(calls[0]?.system?.includes(key), '造型师提示词遗漏高精度字段 ' + key);
+    }
+    const sp = result.spec;
+    ok(sp?.body.h === 1.72 && sp.body.shape.shoulder === 1.4 && sp.body.shape.legLength === .2 && sp.body.shape.armLength === -.11,
+      '多模态体型和身高应归一化');
+    ok(sp?.face.cheekFullness === .4 && sp.face.eyeTilt === -1 && !('bogus' in sp.face) && sp.skin.maturity === .3 && sp.skin.blush === 1,
+      '五官和皮肤应保留合法参数并过滤未知值');
+    const lock = sp?.hair.groom?.locks?.[0];
+    ok(lock?.sweep === 1 && lock.tint === '#acdeff' && sp.hair.groom.curl === .55 && sp.hair.color === '#3344aa', '发束、发绺与挑染色应归一化');
+    ok(sp?.outfit.cut?.collar === 'lapel' && sp.outfit.cut.roughness === 0 && sp.accessories[0]?.length === .3 && sp.accessories[0].size === 1.6,
+      '剪裁与首饰应归一化');
+    const missing = await draft.execute({ projectId, brief, assetIds: ['missing'] }, {});
+    const foreign = await draft.execute({ projectId: 'other_project', brief, assetIds: [assetId] }, {});
+    ok(!missing.ok && missing.text.includes('missing') && !foreign.ok && calls.length === 1 && attachments.length === 1,
+      '所有图片缺失或属于其他项目时应拒绝生成，不能静默改成纯文本请求');
+
+    // SQLite 模式下再测没有 rel 的浏览器对象库资产，JSON 回退沿用导入文件。
+    let ref = assetId;
+    if (I.sqlActive()) {
+      const sha = createHash('sha256').update(png).digest('hex');
+      const abs = I.objectAbsFor(data, sha);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, png);
+      ref = 'cas_reference';
+      await I.dbAssetCreate({ id: ref, projectId, kind: 'image', mime: 'image/png', name: '对象库参考图', sha, size: png.length });
+    }
+    const partial = await draft.execute({ projectId, brief, assetIds: ['missing', ref] }, {});
+    ok(partial.ok && partial.text.includes('missing') && calls.length === 2 && attachments.length === 2
+      && png.equals(attachments[1].data), '部分参考图缺失应保留可读图片，并在结果中标明跳过的资产');
+  } finally {
+    services.delete('llm');
+    services.delete('attachments');
+    I.closeDb();
+  }
+}
 const render = byName.get('canvas_actor_render');
 ok(!!render, '缺 canvas_actor_render 工具（现有：' + [...byName.keys()].filter((k) => k.startsWith('canvas_actor')).join(', ') + '）');
 
@@ -53,6 +134,11 @@ if (render) {
   ok(good && typeof good.text === 'string' && good.text.includes('女性·标准'), '文本应含中文摘要（体型词）');
   ok(good && /马尾/.test(good.text || ''), '文本应含发型词');
   ok(good && /3 个机位/.test(good.text || ''), '文本应含机位数提示');
+  ok(good?.text.includes('内置模型 high:dsh-cast-01'), '预检应告知 Agent 缺省基底对应的内置模型');
+  const light = await render.execute({ spec: { base: 'low' } }, {});
+  const imported = await render.execute({ spec: { base: 'high:file-h123' } }, {});
+  ok(light?.text.includes('轻量 ActorKit') && !light.text.includes('high:petite'), '显式轻量模型不能误报内置高模');
+  ok(imported?.text.includes('浏览器导入') && !imported.text.includes('high:petite'), '浏览器模型应保留来源');
   ok(good && good.spec && good.spec.hair.style === 'ponytail', '返回归一化 spec');
   // 非法 spec：ok:false + 错误文本
   const bad = await render.execute({ spec: { body: 'x' } }, {});
@@ -85,6 +171,7 @@ if (render) {
     // 空 brief 拒绝
     const noBrief = await draft.execute({ brief: ' ' }, {});
     ok(noBrief && noBrief.ok === false, '空 brief 应拒绝');
+    await checkVisionDraft(draft);
   }
   if (save && list) {
     // save：合法入库 → list 读回
@@ -139,4 +226,4 @@ if (errs.length) {
   for (const e of errs) console.error('  - ' + e);
   process.exit(1);
 }
-console.log('✓ actor-tools 测试通过（canvas_actor_render 契约/schema/文本锚点）');
+console.log('✓ actor-tools 测试通过（多模态参考图、演员参数、资产隔离、入库与造型）');

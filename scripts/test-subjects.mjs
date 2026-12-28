@@ -21,7 +21,7 @@ has('if (rec && rec.projectId === GENERAL_PID)', '已是通用资产时未跳过
 
 // 应用到画布：建参考图节点 + ref 连线 + @角色名@
 has('async function applySubjectToCanvas(subject, targetNodeId, opts)', '缺少 applySubjectToCanvas');
-has("if (connect(nd, 'out', target, 'ref')) added++;", '应用角色未接 ref 口');
+has("connect(nd, 'out', target, 'ref', { deferHistory: true })", '应用角色应接 ref 口，随节点和提示词一起记录撤销');
 has("const mention = '@' + sub.name + '@';", '应用角色未写入 @角色名@');
 has('function createSubjectSheetNode(subject)', '缺少角色设定图节点');
 has("g.data.subjectId = sub.id;", '设定图节点未记录 subjectId');
@@ -43,7 +43,7 @@ has('subjTargetHint', '缺少目标节点提示');
 // 官方模板：至少 6 个，且带中英文名称/描述
 const officialCount = (cli.match(/\{ id: 'off_/g) || []).length;
 ok(officialCount >= 6, '官方角色模板少于 6 个（实际 ' + officialCount + '）');
-has('官方角色模板（无参考图）', '缺少官方模板说明');
+has('选择模板调造型，保存到「我的演员」', '缺少模板编辑与个人副本说明');
 
 // 样式
 has('.dshic-subj-grid{', '缺少角色宫格样式');

@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { validateActorSpec } from '../actor-spec.js';
+import { isDeepStrictEqual } from 'node:util';
+import { validateActorSpec, normalizeActorSpec, sanitizeStyleOverride, mergeActorOverride, HIGH_FACE_KEYS, BODY_SHAPE_DOMAIN } from '../actor-spec.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8');
@@ -119,6 +120,26 @@ if (SEAM && typeof SEAM.normalizeSubject === 'function') {
 if (SEAM && Array.isArray(SEAM.OFFICIAL_SUBJECTS)) {
   const list = SEAM.OFFICIAL_SUBJECTS;
   ok(list.length >= 6, '官方演员应 ≥6（实际 ' + list.length + '）');
+  const ids = ['off_linmo', 'off_mira', 'off_zhou', 'off_xiaoman', 'off_ethan', 'off_alan'];
+  const profiles = list.filter(t => ids.includes(t.id));
+  ok(new Set(profiles.map(t => t.id)).size === ids.length, '旧官方角色 id 应全部保留');
+  for (const field of ['descZh', 'descEn']) {
+    ok(profiles.every(t => t[field]?.trim()) && new Set(profiles.map(t => t[field])).size === ids.length,
+      '每位角色都应拥有独立介绍 ' + field);
+  }
+  const specs = profiles.map(t => normalizeActorSpec(t.actor?.spec));
+  for (const field of ['face', 'body', 'hair', 'outfit']) {
+    ok(new Set(specs.map(s => JSON.stringify(s[field]))).size === ids.length, '六个模板的 ' + field + ' 参数应能区分，且归一化后保留');
+  }
+  for (const [i, sp] of specs.entries()) {
+    const t = profiles[i];
+    ok(sp.base?.startsWith('high:') && Object.keys(sp.face).length && Object.keys(sp.body.shape).length && sp.hair.groom,
+      t.id + ' 缺高精度基底、五官、身材或发束参数');
+    for (const look of t.actor?.styles || []) {
+      const applied = SEAM.mergeActorOverride(sp, sanitizeStyleOverride(look.specOverride));
+      ok(applied.base === sp.base && SEAM.diffActorOverride(sp, applied) !== null, t.id + ' 造型应改变外观并沿用高精度基底');
+    }
+  }
   const hairOk = ['short', 'bob', 'long', 'ponytail', 'bun', 'curly', 'undercut', 'medium'];
   const outfitOk = ['tee', 'shirt', 'jacket', 'blouse', 'coat', 'pants', 'shorts', 'skirt', 'jeans', 'dress_a', 'dress_b', 'dress_qipao', 'sneakers', 'heels', 'boots'];
   for (const t of list) {
@@ -157,7 +178,8 @@ ok(!/'data-role': 'actor-export-style'/.test(src), '库工具栏不应再有全�
 ok(/'data-role': 'actor-import-style-chips'/.test(src) && /'data-role': 'actor-import-style'/.test(src), '导入资产卡缺三风格选择（chips）');
 ok(!/'data-role': 'actor-style-pick'/.test(src), '演员卡不应再有造型下拉框（应为卡片点击进编辑器）');
 ok(/'data-role': 'actor-import-look'/.test(src), '导入资产卡缺造型 chips');
-ok(/mergeActorOverride\(baseSpec, look\.specOverride\)/.test(src), '导入未按选中造型合并 spec');
+ok(/const baseSpec = look \? mergeActorOverride\(originalSpec, look\.specOverride\) : originalSpec;/.test(src)
+  && /const merged = baseSpec;\s*const n = await applySubjectToCanvas/.test(src), '导入的参考帧与画布应用应使用同一份已合并造型');
 ok(src.includes("'subjNeedTarget'") && src.includes("'subjStyleBase'"), '缺 subjNeedTarget/subjStyleBase 词条');
 ok(/'data-role': 'actor-import'/.test(src) && /aspect-ratio:16\/9/.test(src), '缺 16:9 导入资产卡（data-role actor-import）');
 ok(/dshic-actor-import-main[\s\S]{0,400}dshic-actor-import-views/.test(src), '导入资产卡缺 主图/三视图 结构');
@@ -200,6 +222,7 @@ ok(src.includes("'subjStyleAdd'") && src.includes("'subjStyleDel'") && src.inclu
   const spec = await import('../actor-spec.js');
   const fixtures = [
     spec.EMPTY_ACTOR_SPEC,
+    ...SEAM.OFFICIAL_SUBJECTS.map(s => s.actor.spec),
     { body: { preset: 'female_child' }, skin: { tone: '#e8c49e', seed: 44 }, hair: { style: 'ponytail', color: '#2e2620' }, outfit: { top: 'tee', bottom: 'shorts', shoes: 'sneakers', colorway: { top: '#e0b53f', bottom: '#3e4a5a', shoes: '#d8d4c8' } } },
     { body: { preset: 'male_muscular' }, hair: { style: 'undercut', color: '#4a423a' }, outfit: { top: 'coat', bottom: 'jeans', shoes: 'boots', colorway: { top: '#5a4636', bottom: '#2e3440', shoes: '#3b2f26' } }, accessories: [{ partId: 'hat', attach: { to: 'c1', bone: 'Head' } }] },
   ];
@@ -215,6 +238,83 @@ ok(src.includes("'subjStyleAdd'") && src.includes("'subjStyleDel'") && src.inclu
   ok(merged.base === 'vitruvian', '合并不得丢 base');
   ok(merged.showHair !== false, '合并不得重置发型开关');
   ok(merged.colors.bottom === '#ffffff', '只换上衣配色不得重置下装配色');
+}
+
+// ---- 6b) 高精度造型经客户端差异、工具层过滤、写入演员库和重新读取后仍一致 ----
+{
+  const source = SEAM.OFFICIAL_SUBJECTS.find(t => t.id === 'off_mira').actor.spec;
+  const base = normalizeActorSpec({ ...source, morphs: { Happy: .45 } });
+  const snapshot = structuredClone(base);
+  const same = (a, b) => isDeepStrictEqual(structuredClone(a), structuredClone(b));
+  const roundTrip = (name, before, edited) => {
+    const delta = SEAM.diffActorOverride(before, edited);
+    ok(!!delta, name + ' 应能另存为造型');
+    const draft = normalizeActorSpec({ ...before, styles: [{ id: 'look', name, specOverride: delta }] });
+    const saved = SEAM.upsertSubject({ id: 'test_high', name: '试装', actor: { spec: before, styles: draft.styles } });
+    const { spec, styles } = SEAM.loadSubjects().find(t => t.id === saved.id).actor;
+    const client = SEAM.mergeActorOverride(spec, styles[0].specOverride);
+    const host = mergeActorOverride(spec, styles[0].specOverride);
+    ok(same(client, host), name + ' 的客户端与工具层合并结果不同');
+    ok(same(normalizeActorSpec(client), normalizeActorSpec(edited)), name + ' 往返后丢失参数或保留了已移除的字段');
+    ok(same(spec, before), name + ' 不应修改存储的基础造型');
+    return styles[0].specOverride;
+  };
+  ok(HIGH_FACE_KEYS.length >= 18 && Object.keys(BODY_SHAPE_DOMAIN).length >= 15, '高精度捏脸和体型通道数不足');
+  const face = Object.fromEntries(HIGH_FACE_KEYS.map((key, i) => [key, i % 2 ? .27 : -.17]));
+  const shape = Object.fromEntries(Object.entries(BODY_SHAPE_DOMAIN).map(([key, [lo, hi]]) => [key, (lo + hi) / 2]));
+  const look = structuredClone(base);
+  look.face = face;
+  look.skin = { ...base.skin, maturity: .62, stubble: .13, blush: .33, lipTint: .52 };
+  look.body.shape = shape;
+  look.morphs = { jawOpen: .21, mouthSmileLeft: .35 };
+  look.hair.style = 'long';
+  look.hair.groom = { ...base.hair.groom, length: .84, bangs: .45, volume: .77, density: .6, streak: .5,
+    highlight: '#99bbee', locks: [{ azimuth: -1.5, length: .9, curl: .45, sweep: .2, tint: '#aa2266' }] };
+  look.outfit.dress = 'dress_a';
+  look.outfit.cut = { ...base.outfit.cut, length: .92, flare: .6, pleats: .8, waist: .53, sleeve: .33, collar: 'bomber' };
+  look.accessories.push({ kind: 'necklace', length: .36, color: '#487ace', gem: '#ff0011', size: 1.15 });
+  const delta = roundTrip('全身造型', base, look);
+  ok(!delta.hair?.groom?.seed && !delta.outfit?.cut?.roughness && !delta.body?.preset,
+    '只覆盖有改动的参数，保留原发束种子、面料和体型预设');
+  ok(delta.morphs?.Happy === 0 && delta.morphs?.jawOpen === .21, '切换表情时应清除旧表情并保存新通道');
+  const reset = structuredClone(look);
+  reset.accessories = [];
+  reset.hair.groom.locks = [];
+  reset.outfit.top = 'original';
+  delete reset.outfit.dress;
+  reset.face.eyeTilt = 0;
+  reset.body.shape = {};
+  roundTrip('移除连衣裙、首饰和发绺，复位体型与眼角', look, reset);
+  const partial = structuredClone(base);
+  delete partial.body.shape.arm;
+  delete partial.hair.groom.part;
+  delete partial.outfit.cut.roughness;
+  roundTrip('单独复位手臂、分缝与面料粗糙度', base, partial);
+  const neutral = structuredClone(base);
+  neutral.hair.groom = {};
+  neutral.outfit.cut = {};
+  roundTrip('清空发束和剪裁', base, neutral);
+  const changed = structuredClone(base);
+  changed.body = { preset: 'female_slim', shape: { hip: 1.04 } };
+  roundTrip('切换体型预设', base, changed);
+  const presetOnly = sanitizeStyleOverride({ body: { preset: 'female_standard' } });
+  for (const merge of [SEAM.mergeActorOverride, mergeActorOverride]) {
+    const switched = merge(base, presetOnly);
+    ok(switched.body.preset === 'female_standard' && !Object.keys(switched.body.shape || {}).length,
+      '只切换预设也要移除旧预设的局部微调');
+    const legacy = merge(base, sanitizeStyleOverride({ hair: { color: '#111222' }, outfit: { colorway: { shoes: '#113355' } } }));
+    ok(legacy.colors.hair === '#111222' && legacy.colors.shoes === '#113355' && legacy.colors.top === base.colors.top
+      && same(legacy.hair.groom, base.hair.groom), '旧版造型只改发色和鞋色，不应重置发束参数或上衣');
+  }
+  ok(same(snapshot, base), '合并与保存造型不应污染基础参数');
+  const bad = normalizeActorSpec({ face: { eyeTilt: 5, bogus: .5 }, body: { shape: { waist: 'bad', calf: -99 } },
+    hair: { groom: { locks: Array(15).fill({ azimuth: 7, sweep: 2 }), seed: -2 } },
+    outfit: { cut: { length: 10, bogus: .5 } }, accessories: [{ kind: 'glasses', length: -1 }] });
+  ok(bad.face.eyeTilt === 1 && !('bogus' in bad.face) && bad.body.shape.calf === -1
+    && (bad.body.shape.waist === undefined || bad.body.shape.waist >= BODY_SHAPE_DOMAIN.waist[0]), '超界或无效五官、体型参数应限制到有效范围或忽略');
+  ok(bad.hair.groom.locks.length === 12 && bad.hair.groom.locks[0].azimuth === Math.PI && bad.hair.groom.locks[0].sweep === 1
+    && bad.hair.groom.seed === 1, '发绺数量和参数应限制到有效范围');
+  ok(bad.outfit.cut.length === 1 && !('bogus' in bad.outfit.cut) && bad.accessories[0].length === 0, '剪裁与首饰参数应限制到有效范围');
 }
 
 // ---- 7) 外观编辑器（0.22）：实时预览/换装/捏脸/造型 diff/参考帧 + 柱子修复 ----
@@ -277,6 +377,6 @@ if (errs.length) {
   for (const e of errs) console.error('  - ' + e);
   process.exit(1);
 }
-console.log('✓ actor-ui 测试通过（actor 透传/旧数据兼容/官方 6 演员 spec 合法/缩略组件/改名/造型数）');
+console.log('✓ actor-ui 测试通过（旧数据兼容/6 个高精度模板/缩略组件/五官、体型、发绺、剪裁及首饰造型保存与重载）');
   process.exit(0); // vm 内常驻 timer（同步轮询等）会让事件循环挂着——测完显式退出
 }

@@ -19,6 +19,7 @@ import { initPackBase, packInventory, allowedIds } from './skill-pack-loader.js'
 import { buildSkillPack, SKILL_CATALOG, renderInventory, renderProfile } from './skill-pack.js';
 import { createProduction, PRODUCTION_STAGES, PRODUCTION_STAGE_ZH } from './production.js';
 import { planShotSegments } from './shot-segments.js';
+import { HIGH_FACE_KEYS, BODY_SHAPE_DOMAIN, mergeActorOverride } from './actor-spec.js';
 import { validateActorSpec, normalizeActorSpec, describeActorSpec, sanitizeStyleOverride, ACTOR_PRESET_IDS, HAIR_IDS, TOP_IDS, BOTTOM_IDS, DRESS_IDS, SHOES_IDS, ACCESSORY_KINDS } from './actor-spec.js';
 import { buildActorStage, createSceneScriptApi } from './assets/director/engine.js';
 import { applySpecOperations, specSummary, readSpecSlices } from './assets/director/spec-ops.js';
@@ -175,8 +176,127 @@ function writeIcConfig(cfg) {
   mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
   writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2) + '\n', 'utf8');
 }
-/** 参考图资产 → dataURL（0.22 B3/B4 共用）。诚实失败：宿主缺 attachments 直接抛错；
- *  找不到/非图片/超 8MB 逐条跳过并记入 notes。ids 为已过滤的 assetId 数组。 */
+
+// ---------- 插件内置高精度演员。基底只从当前模块所在目录加载，不依赖工作目录。----------
+const BUILTIN_ACTOR_DIR = path.join(HERE, 'builtin-actors');
+function actorHighSafeRel(rel) {
+  const s = String(rel || '').replace(/\\/g, '/').trim();
+  if (!s || s.length > 240 || s.startsWith('/') || s.includes('..') || /[\x00-\x1f]/.test(s)) return '';
+  if (!/^[A-Za-z0-9._/-]+$/.test(s) || !/\.(glb|png|jpe?g|webp)$/i.test(s)) return '';
+  return s;
+}
+function actorHighPackRead() {
+  return readActorPackAt(BUILTIN_ACTOR_DIR);
+}
+// Match the canvas base choice without changing the saved spec or exposing local paths.
+function actorBaseNote(base) {
+  if (base === 'low' || base === 'light') return '已选轻量 ActorKit。';
+  if (base?.startsWith('high:file-')) return '已选浏览器导入的模型，请在导入时使用的浏览器中预览。';
+  const actors = actorHighPackRead().pack?.actors;
+  // 老安装包里的 base（如 high:petite）继续指向当前内置高精度基底。
+  const actor = (base?.startsWith('high:') ? actors?.find(a => 'high:' + a.id === base) : null) || actors?.[0];
+  if (!actor) return '未找到对应的内置高精度模型，画布可使用轻量预览。';
+  return `内置模型 high:${actor.id}（${actor.bones} 骨骼、${actor.shapes} 表情通道、${actor.textures} 贴图）。`;
+}
+function readActorPackAt(dir) {
+  const empty = { ok: true, pack: null };
+  try {
+    // Reject links and Windows junctions at the root and along each manifest path.
+    if (!lstatSync(dir).isDirectory()) return empty;
+    const packFile = rel => {
+      let current = dir, st;
+      try {
+        for (const part of rel.split('/')) {
+          current = path.join(current, part);
+          st = lstatSync(current);
+          if (st.isSymbolicLink()) return null;
+        }
+        return st?.isFile() ? st : null;
+      } catch { return null; }
+    };
+    const manifestPath = path.join(dir, 'manifest.json');
+    if (!packFile('manifest.json')) return empty;
+    const m = JSON.parse(readFileSync(manifestPath, 'utf8').replace(/^\uFEFF/, ''));
+    if (!m || m.version !== 1 || !Array.isArray(m.actors)) return empty;
+    const actors = [];
+    const files = new Set();
+    for (const a of m.actors) {
+      if (!a || typeof a.id !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(a.id)) continue;
+      const rel = actorHighSafeRel(a.file);
+      if (!rel || !/\.glb$/i.test(rel)) continue;
+      const st = packFile(rel);
+      if (!st || st.size < 1024 || (a.bytes != null && a.bytes !== st.size)) continue;
+      files.add(rel);
+      const refs = {};
+      if (a.refs && typeof a.refs === 'object') for (const [k, v] of Object.entries(a.refs)) {
+        const r = actorHighSafeRel(v); if (r && packFile(r)) { refs[k] = r; files.add(r); }
+      }
+      actors.push({
+        id: a.id, label: String(a.label || a.id).slice(0, 80), file: rel, bytes: st.size, revision: Math.floor(st.mtimeMs),
+        height: Number.isFinite(+a.height) && +a.height > 0 ? Math.round(+a.height * 1000) / 1000 : 1.7,
+        bones: Number.isFinite(+a.bones) ? +a.bones : 0, shapes: Number.isFinite(+a.shapes) ? +a.shapes : 0,
+        textures: Number.isFinite(+a.textures) ? +a.textures : 0, source: String(a.source || '').slice(0, 200), refs,
+      });
+    }
+    if (!actors.length) return empty;
+    return {
+      ok: true, pack: {
+        id: String(m.id || 'actor-high').slice(0, 60), title: String(m.title || '高精度演员本地资产').slice(0, 80),
+        note: String(m.note || '').slice(0, 240), actors, files: [...files], dir,
+      },
+    };
+  } catch { return empty; }
+}
+// 高级编辑调用用户本机的 Humanoit 预览版。目录和命令不从 RPC 获取。
+// 只允许开发仓的同级安装或用户显式配置的安装，绝不从项目数据目录运行程序。
+function humanoitInstall() {
+  const dir = process.env.DSH_IC_HUMANOIT_DIR ||
+    (existsSync(path.join(HERE, '.git')) && path.resolve(HERE, '../_refs/humanoit'));
+  if (!dir || !path.isAbsolute(dir)) return null;
+  try {
+    if (JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).name !== 'humanoit-editor') return null;
+    for (const f of ['scripts/start-editor.mjs', 'output/web/editor.html', 'output/web/pack-worker.js']) {
+      if (!statSync(path.join(dir, f)).isFile()) return null;
+    }
+    return dir;
+  } catch { return null; }
+}
+function humanoitLauncher() {
+  let proc, pending;
+  const url = 'http://127.0.0.1:5848/editor';
+  return {
+    stop() { if (proc) proc.kill(); },
+    async open() {
+      const cwd = humanoitInstall();
+      if (!cwd) throw new Error('未找到 Humanoit 的本地构建，请检查 DSH_IC_HUMANOIT_DIR');
+      if (pending) return pending;
+      if (proc && proc.exitCode === null) return { ok: true, url };
+      pending = new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, ['scripts/start-editor.mjs', '--preview', '--port', '5848'],
+          { cwd, windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+        proc = child;
+        const timer = setTimeout(() => { child.kill(); reject(new Error('Humanoit 启动超时')); }, 90000);
+        let output = '';
+        child.stdout.on('data', chunk => {
+          output = (output + chunk).slice(-2048);
+          if (output.includes('Humanoit Editor at http://localhost:5848/editor')) {
+            clearTimeout(timer);
+            resolve({ ok: true, url });
+          }
+        });
+        child.stderr.resume();
+        const ended = () => {
+          clearTimeout(timer);
+          if (proc === child) proc = null;
+          reject(new Error('Humanoit 未启动，请检查本机运行时、私有资产和 5848 端口'));
+        };
+        child.once('error', ended);
+        child.once('exit', ended);
+      }).finally(() => { pending = null; });
+      return pending;
+    },
+  };
+}
 /**
  * 场景脚本 Host 执行器（0.22，评审 C#2）：node:vm + codeGeneration 禁用 + 硬超时。
  *   黑名单只做 UX 提前拒绝；安全边界 = 全新 vm context（只有 stage/Math/JSON）+ strings:false。
@@ -200,7 +320,8 @@ function runSceneScriptHost(src, opts) {
   return finish();
 }
 
-async function resolveAssetRefsToImages(projectId, ids, notes) {
+/** 按 ID 查找本项目图片，兼容 CAS 和旧的项目目录。不可用的图片记入 notes。 */
+async function resolveAssetRefsToImages(ctx, projectId, ids, notes) {
   let attachments = null;
   try { attachments = (ctx.get && ctx.get('attachments')) || ctx.attachments || null; } catch { attachments = null; }
   if (!attachments || typeof attachments.saveImage !== 'function') {
@@ -208,18 +329,26 @@ async function resolveAssetRefsToImages(projectId, ids, notes) {
   }
   const out = [];
   const root = dataRoot();
-  const listed = sqlActive() ? await dbAssetsList({ projectId, limit: 200 }) : await jsonAssetsList({ projectId, limit: 200 });
-  const byId = new Map(((listed && listed.items) || []).map((a) => [a.id, a]));
+  const records = sqlActive() ? dbAssetsGet(ids).items : ids.map(jsonAssetById).filter(Boolean);
+  const byId = new Map(records.filter(a => !projectId || a.projectId === projectId).map(a => [a.id, a]));
   for (const id of ids) {
     const rec = byId.get(id);
-    if (!rec || !rec.rel) { notes.push('参考图 ' + id + ' 未找到，已跳过'); continue; }
-    if (rec.mime && !/^image\//.test(String(rec.mime))) { notes.push('参考图 ' + id + ' 不是图片，已跳过'); continue; }
+    if (!rec || !root) { notes.push('参考图 ' + id + ' 未找到，已跳过'); continue; }
+    if ((rec.kind && rec.kind !== 'image') || (rec.mime ? !/^image\//i.test(String(rec.mime)) : rec.kind !== 'image')) {
+      notes.push('参考图 ' + id + ' 不是图片，已跳过'); continue;
+    }
     try {
-      const rel = physicalRel(rec.rel) || rec.rel;
-      const abs = safeJoin(root, rel).abs;
+      let abs = /^[a-f0-9]{64}$/i.test(rec.sha) ? objectAbsFor(root, rec.sha) : null;
+      if ((!abs || !existsSync(abs)) && rec.rel) abs = safeJoin(root, physicalRel(rec.rel) || rec.rel).abs;
+      if (!abs || !existsSync(abs)) { notes.push('参考图 ' + id + ' 文件不存在，已跳过'); continue; }
+      const st = statSync(abs);
+      if (!st.isFile() || !st.size) { notes.push('参考图 ' + id + ' 文件为空，已跳过'); continue; }
+      if (st.size > 8 * 1024 * 1024) { notes.push('参考图 ' + id + ' 超过 8MB，已跳过'); continue; }
       const buf = readFileSync(abs);
-      if (buf.length > 8 * 1024 * 1024) { notes.push('参考图 ' + id + ' 超过 8MB，已跳过'); continue; }
-      out.push({ dataUrl: 'data:' + (rec.mime || 'image/jpeg') + ';base64,' + buf.toString('base64'), name: (rec.name || 'ref') + '.jpg' });
+      const name = path.basename(String(rec.name || 'ref'));
+      const ext = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/webp': '.webp', 'image/avif': '.avif', 'image/gif': '.gif' }[rec.mime];
+      out.push({ dataUrl: 'data:' + (rec.mime || 'image/jpeg') + ';base64,' + buf.toString('base64'),
+        name: name + (path.extname(name) ? '' : ext || '.jpg') });
     } catch (e) { notes.push('参考图 ' + id + ' 读取失败（' + String((e && e.message) || e) + '）'); }
   }
   return out;
@@ -3874,7 +4003,7 @@ async function updateInstall() {
 export const inject = ['webServer', 'tools'];
 
 // 仅供诊断 / 自动化测试（不属于 RPC 面，运行时行为不受影响）
-export const _internals = { THUMB_MAX_SIDE, thumbRelOf, isDerivedMedia, updateCheck, updateInstall, npmLatestVersion, cmpVer, findPnpm, NPM_REGISTRIES, pickUpdateRegistry, registryCacheValid, pnpmAddArgs, getProfileDir: () => PROFILE_DIR, getVersion: () => VERSION, dataRoot, setDataRoot, dataRootMigrate, dataRootImport, ensureProjectFolder, physicalRel, mirrorProjectToDataRoot, writeAssetIndex, removeAssetIndexEntry, readDataRootMeta, removeDataRootProject, sqlDeleteProjectRows, deletedProjectIds, addDeletedProjectId, clearDeletedProjectId, fetchProxyForward, storyboardConsistencyWarnings, readAssetIndexNames, safeJoin, mimeOf, pipeFile, getIcConfigPath: () => CONFIG_PATH, canvasCreateProject, canvasWriteNode, canvasConnect, canvasDeleteProject, canvasDeleteNode, canvasRunNode, canvasNodeStatus, canvasGetBible, canvasUpdateBible, canvasCreateNode, canvasOpen, canvasesList, canvasCreate, canvasRename, canvasDelete, canvasDocId, isCanvasDocId, splitCanvasDocId, normalizeCanvasId, canvasRegistry, sanitizeCanvases, wsProjectsScan, isWsProject, wsProjectHome, wsWatchTick, wsProjectCreateAt, projectHomeDir, memoryRead, memoryWrite, bindingsRead, bindingSet, bindingClear, readCanvasDoc, writeCanvasDoc, deleteCanvasDocsForProject, projectsList, projectsPut, projectsGet, projectsDelete, projectsSync, sqliteAvailable: () => !!SQLITE, getDb, closeDb, dbAssetsList, dbAssetsGet, dbAssetNames, dbAssetCreate, dbAssetUpdate, dbAssetDelete, objectAbsFor, ftsReconcile, readDocOrNull, docExists, sqlActive, rpcMethods: () => _rpcMethods, canvasUpdateNode, canvasGenerateNode, production: PROD, productionStages: PRODUCTION_STAGES,
+export const _internals = { readActorPackAt, THUMB_MAX_SIDE, thumbRelOf, isDerivedMedia, updateCheck, updateInstall, npmLatestVersion, cmpVer, findPnpm, NPM_REGISTRIES, pickUpdateRegistry, registryCacheValid, pnpmAddArgs, getProfileDir: () => PROFILE_DIR, getVersion: () => VERSION, dataRoot, setDataRoot, dataRootMigrate, dataRootImport, ensureProjectFolder, physicalRel, mirrorProjectToDataRoot, writeAssetIndex, removeAssetIndexEntry, readDataRootMeta, removeDataRootProject, sqlDeleteProjectRows, deletedProjectIds, addDeletedProjectId, clearDeletedProjectId, fetchProxyForward, storyboardConsistencyWarnings, readAssetIndexNames, safeJoin, mimeOf, pipeFile, getIcConfigPath: () => CONFIG_PATH, canvasCreateProject, canvasWriteNode, canvasConnect, canvasDeleteProject, canvasDeleteNode, canvasRunNode, canvasNodeStatus, canvasGetBible, canvasUpdateBible, canvasCreateNode, canvasOpen, canvasesList, canvasCreate, canvasRename, canvasDelete, canvasDocId, isCanvasDocId, splitCanvasDocId, normalizeCanvasId, canvasRegistry, sanitizeCanvases, wsProjectsScan, isWsProject, wsProjectHome, wsWatchTick, wsProjectCreateAt, projectHomeDir, memoryRead, memoryWrite, bindingsRead, bindingSet, bindingClear, readCanvasDoc, writeCanvasDoc, deleteCanvasDocsForProject, projectsList, projectsPut, projectsGet, projectsDelete, projectsSync, sqliteAvailable: () => !!SQLITE, getDb, closeDb, dbAssetsList, dbAssetsGet, dbAssetNames, dbAssetCreate, dbAssetUpdate, dbAssetDelete, objectAbsFor, ftsReconcile, readDocOrNull, docExists, sqlActive, rpcMethods: () => _rpcMethods, canvasUpdateNode, canvasGenerateNode, production: PROD, productionStages: PRODUCTION_STAGES,
   canvasLayoutNode, canvasLayoutGet, canvasRelayout,
   // 提交留痕（0.20.2 T11）：redact 可单测（sk- 密钥/签名 URL/Bearer 三条 + 正常文本不受影响）
   redactSubmissionText, redactSubmissionValue, submissionLogAppendImpl, SUBMISSION_LOG_MAX_LINES,
@@ -3901,6 +4030,7 @@ function safeStageId(id) {
 
 export function apply(ctx) {
   ctx.effect(() => {
+    const humanoit = humanoitLauncher();
     const llm = () => ctx.get('llm');
 
     async function listLlmOptions() {
@@ -5299,7 +5429,7 @@ export function apply(ctx) {
         const refNotes = [];
         let refImages = [];
         if (refIds.length) {
-          try { refImages = await resolveAssetRefsToImages(projectId, refIds, refNotes); }
+          try { refImages = await resolveAssetRefsToImages(ctx, projectId, refIds, refNotes); }
           catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
         }
         let spec = null;
@@ -5661,9 +5791,9 @@ export function apply(ctx) {
           summary: describeActorSpec(n),
           views: viewCount,
           warnings,
-          note: stageError
+          note: actorBaseNote(n.base) + (stageError
             ? '预览舞台构建失败：' + stageError
-            : '校验通过：预览舞台含 ' + viewCount + ' 个机位（正面/侧面/3/4）。像素三视图由打开的画布渲染（创作台 → AI 演员）。' + (Object.keys(n.face || {}).length ? '' : ' 提示：face 未设置五官参数。') + (Array.isArray(n.styles) && n.styles.length ? '' : ' 提示：尚无造型变体（styles）。'),
+            : '校验通过：预览舞台含 ' + viewCount + ' 个机位（正面/侧面/3/4）。像素三视图由打开的画布渲染（创作台 → AI 演员）。' + (Object.keys(n.face || {}).length ? '' : ' 提示：face 未设置五官参数。') + (Array.isArray(n.styles) && n.styles.length ? '' : ' 提示：尚无造型变体（styles）。')),
         };
       },
       // ---- AI 建演员流水线（0.22）：draft（多模态产 spec）→ save（入库）→ list ----
@@ -5694,16 +5824,19 @@ export function apply(ctx) {
         const images = [];
         const notes = [];
         if (ids.length) {
-          try { images.push(...(await resolveAssetRefsToImages(args && args.projectId, ids, notes))); }
+          try { images.push(...(await resolveAssetRefsToImages(ctx, args && args.projectId, ids, notes))); }
           catch (e) { return { ok: false, error: String((e && e.message) || e) + '；请去掉 assetIds 或换支持视觉的宿主' }; }
+          if (!images.length) return { ok: false, error: '参考图都不可用，未生成。' + notes.join('；') };
         }
         const catalog = 'body.preset ∈ [' + ACTOR_PRESET_IDS.join(', ') + ']；hair.style ∈ [' + HAIR_IDS.join(', ') + ']；'
           + 'outfit.top ∈ [' + TOP_IDS.join(', ') + ']；outfit.bottom ∈ [' + BOTTOM_IDS.join(', ') + ']；'
           + 'outfit.dress ∈ [' + DRESS_IDS.join(', ') + ']（半裙写 outfit.bottom="skirt" 且不填 dress）；outfit.shoes ∈ [' + SHOES_IDS.join(', ') + ']；'
           + 'accessories: 最多 6 个 {kind ∈ [' + ACCESSORY_KINDS.join(', ') + '], color:"#RRGGBB", gem:"#RRGGBB", size:0.6..1.6}（程序化耳环/项链/眼镜/头冠）。';
         const system = '你是影视短剧的 AI 角色造型师。根据用户需求与参考图（如有）输出一个演员外观 JSON spec——只能输出 JSON，不要任何多余文字。'
-          + '字段：body:{preset(必填), shape?（bust/belly/muscle/shoulder/hip/waist/chestFlat/head 数值）}, skin:{tone:"#RRGGBB", seed:正整数}, '
-          + 'face?（faceWidth/cheekbone/noseBridge/eyeSpacing/browBone/jawLine，-1..1），hair:{style, color:"#RRGGBB"}, '
+          + '字段：body:{preset(必填), h?（身高米数）, shape?}, skin:{tone:"#RRGGBB", seed:正整数, maturity?,stubble?,blush?,lipTint?（年龄纹理、胡茬、腮红、唇色，0..1）}, '
+          + 'body.shape 范围 ' + JSON.stringify(BODY_SHAPE_DOMAIN) + '，face?（' + HIGH_FACE_KEYS.join('/') + '，-1..1），hair:{style, color:"#RRGGBB"}, '
+          + 'hair.groom 可选 length/volume/curl/part/bangs/density/streak（0..1），seed（1..999），highlight（#RRGGBB），locks 最多12束 {azimuth:-3.14..3.14,length,curl,sweep,tint}。'
+          + 'outfit.cut 可选 length/flare/waist/pleats/sleeve/roughness（0..1），夹克可选 cut.collar 为 lapel/bomber/sport，首饰 length 0..1。'
           + 'outfit:{top, bottom, dress?, shoes, colorway:{top,bottom,shoes}}, accessories?:[{kind,color,gem,size}]。' + catalog
           + ' 参考图存在时严格匹配其肤色/发色/体型/服装风格；无法确定时选贴近需求的最常见值。';
         const user = brief + (images.length ? '\n（附 ' + images.length + ' 张参考图，按图匹配外观）' : '');
@@ -5773,6 +5906,18 @@ export function apply(ctx) {
         }));
         return { ok: true, items };
       },
+      /** 内置演员清单摘要。不暴露本机路径，缺失时返回 pack:null。 */
+      async actorHighStatus() {
+        const r = actorHighPackRead();
+        const studio = !!humanoitInstall();
+        if (!r || !r.pack) return { ok: true, studio, pack: null };
+        const p = r.pack;
+        return { ok: true, studio, pack: { bundled: true, id: p.id, title: p.title, note: p.note, actors: p.actors } };
+      },
+      /** 仅从本机同源画布显式打开，RPC 入口已校验请求来源。 */
+      async actorOpenStudio() {
+        return humanoit.open();
+      },
       /** 造型库操作（0.22）：add/rename/remove/apply——同一演员换装拍不同剧。
        *  apply 不落库：返回 base 深合并 override 后的 spec（发型/服装/配饰/配色取覆盖值），供渲染/另存。 */
       async actorStyle(args) {
@@ -5809,12 +5954,7 @@ export function apply(ctx) {
           if (!st) return { ok: false, error: '造型不存在：' + (args.styleId || '') };
           const ov = sanitizeStyleOverride(isObj(st.specOverride) ? st.specOverride : {});
           const base = normalizeActorSpec(rec.actor.spec);
-          const merged = normalizeActorSpec({
-            ...base,
-            hair: { ...base.hair, ...(ov.hair || {}) },
-            outfit: { ...base.outfit, ...(ov.outfit || {}), colorway: { ...(base.outfit.colorway || {}), ...((ov.outfit && ov.outfit.colorway) || {}) } },
-            accessories: ov.accessories !== undefined ? ov.accessories : base.accessories,
-          });
+          const merged = normalizeActorSpec(mergeActorOverride(base, ov));
           return { ok: true, mergedSpec: merged, summary: describeActorSpec(merged), styles };
         }
         rec.actor.styles = styles;
@@ -6660,7 +6800,7 @@ export function apply(ctx) {
               if (refIds2.length) {
                 const notes2 = [];
                 let refImages2 = [];
-                try { refImages2 = await resolveAssetRefsToImages(args.projectId, refIds2, notes2); }
+                try { refImages2 = await resolveAssetRefsToImages(ctx, args.projectId, refIds2, notes2); }
                 catch (e) { return { ok: false, text: '❌ ' + String((e && e.message) || e) }; }
                 if (!refImages2.length) {
                   return { ok: false, text: '❌ 参考图都不可用，未生成（' + (notes2.join('；') || '没有可读取的图片') + '）。请检查 assetIds 后重试。' };
@@ -7138,7 +7278,7 @@ export function apply(ctx) {
           parameters: {
             type: 'object',
             properties: {
-              spec: { type: 'object', description: 'actorSpec：{body:{preset,shape}, skin:{tone,seed}, face:{...}, hair:{style,color}, outfit:{top,bottom,dress?,shoes,colorway}, accessories:[], styles:[]}' },
+              spec: { type: 'object', description: 'actorSpec 的 base 省略时使用插件内置 high:dsh-cast-01，设为 low 可选轻量模型。可用字段包括 {body:{preset,shape}, skin:{tone,seed}, face:{...}, hair:{style,color}, outfit:{top,bottom,dress?,shoes,colorway}, accessories:[], styles:[]}' },
             },
             required: ['spec'],
             additionalProperties: false,
@@ -7726,6 +7866,16 @@ export function apply(ctx) {
               if (raw.length > 8e6) throw new Error('请求过大');
             }
             const { method, args } = JSON.parse(raw);
+            if (method === 'actorOpenStudio') {
+              const origin = URL.canParse(req.headers.origin) ? new URL(req.headers.origin) : null;
+              if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket?.remoteAddress) ||
+                  !origin || !['http:', 'https:'].includes(origin.protocol) || origin.origin !== req.headers.origin ||
+                  !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) || origin.host !== req.headers.host ||
+                  req.headers['x-ic-studio'] !== 'open' || req.headers['sec-fetch-site'] !== 'same-origin') {
+                res.statusCode = 403;
+                return res.end(JSON.stringify({ error: '请从本机画布打开 Humanoit' }));
+              }
+            }
             if (typeof method !== 'string' || !Object.hasOwn(methods, method)) throw new Error('未知操作: ' + method);
             const fn = methods[method];
             if (typeof fn !== 'function') throw new Error('未知操作: ' + method);
@@ -8072,8 +8222,36 @@ export function apply(ctx) {
           }
         },
       }),
+      // 只提供插件内置清单中声明的演员文件
+      ctx.webServer.register({
+        kind: 'exact',
+        path: `/${NAME}/api/actor-high-asset`,
+        async handler(req, res) {
+          try {
+            if (req.method !== 'GET') { res.statusCode = 405; res.end('仅支持 GET'); return; }
+            const pack = actorHighPackRead();
+            if (!pack || !pack.pack) { res.statusCode = 404; res.end('no high actor pack'); return; }
+            const rel = actorHighSafeRel(new URL(req.url, 'http://localhost').searchParams.get('rel') || '');
+            if (!rel || !pack.pack.files.includes(rel)) { res.statusCode = 400; res.end('非法或未声明的资产'); return; }
+            const base = path.resolve(pack.pack.dir);
+            const abs = path.resolve(base, rel);
+            if (!abs.startsWith(base + path.sep)) { res.statusCode = 400; res.end('非法路径'); return; }
+            let st;
+            try { st = statSync(abs); } catch { res.statusCode = 404; res.end('not found'); return; }
+            if (!st.isFile()) { res.statusCode = 404; res.end('not found'); return; }
+            res.setHeader('content-type', mimeOf(abs));
+            res.setHeader('cache-control', 'no-cache');
+            res.setHeader('content-length', String(st.size));
+            pipeFile(abs, {}, res);
+          } catch (e) {
+            res.statusCode = 500;
+            res.end(String((e && e.message) || e));
+          }
+        },
+      }),
     ];
     return () => {
+      humanoit.stop();
       for (const off of registrations) { try { if (off) off(); } catch { /* 忽略 */ } }
       for (const d of toolDisposers) { try { d(); } catch { /* 忽略 */ } }
     };

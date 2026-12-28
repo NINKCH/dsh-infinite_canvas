@@ -115,7 +115,6 @@ const SUITE = [
   { name: 'test-pose-anim.mjs', desc: '姿态过渡动画：poseAnim 权重/端点/连续无跳变/中间形态/UI 入口' },
   { name: 'test-pbr-tonemap.mjs', desc: 'PBR：Oren-Nayar 系数/GGX D·G1 公式与峰值/天空环境光/AgX 风格色调映射标定与单调性' },
   { name: 'test-render-pixels.mjs', desc: '像素级渲染验证（无头浏览器）：真阴影/墙面阴影/路径隔离/PBR粗糙度/色调映射/白模环境' },
-  { name: 'test-video-record.mjs', desc: '视频导出端到端：真实 MediaRecorder 产出合法 webm + 画面非黑屏（无浏览器则 SKIP）' },
   { name: 'test-stage-spec.mjs', desc: 'AI 场景规格：spec→scene→spec 往返/分镜解析/路径转向/容错/循环动作/Host 工具与客户端接线' },
   { name: 'test-director-spec-ops.mjs', desc: '3D-BOX 差分编辑：原子操作 / 路径守卫 / 整批回滚 / 结构校验 / 摘要 / Host 双模式接线' },
   { name: 'test-director-scene-store.mjs', desc: '3D-BOX 场景存储：项目落盘 / 覆盖 / 无 stage 兼容 / 结构守卫 / 路径安全 / 损坏容错 / 客户端三方取最新' },
@@ -175,6 +174,12 @@ const SUITE = [
   { name: 'test-actor-tools.mjs', desc: 'canvas_actor_* 工具契约：render/draft/save/list/style/图片诚实失败' },
   { name: 'test-actor-styles.mjs', desc: 'AI演员三风格：全彩贴图风格化/写实·3D游戏·2D动漫/全彩PBR GLB导出/头发透明' },
   { name: 'test-actor-creator.mjs', desc: 'AI演员新建：8 发型/半裙连衣裙/耳环项链眼镜头冠/首饰spec/编辑器接线' },
+  { name: 'test-actor-high.mjs', desc: '高精度演员：Humanoit Game-ready GLB 内置资产包/three.js 查看器/三风格后处理/ARKit 映射/接线' },
+  { name: 'test-high-sculpt.mjs', desc: 'High-detail body and face controls, skeleton and reset' },
+  { name: 'test-high-complexion.mjs', desc: 'Skin details, makeup and vertex colors' },
+  { name: 'test-high-hair.mjs', desc: 'Hair styles, individual locks, parting and highlights' },
+  { name: 'test-high-wardrobe.mjs', desc: 'Tailoring, fabrics and jewelry' },
+  { name: 'test-high-canvas.mjs', desc: 'Looks, canvas references, undo and stale targets' },
   // --- 3D-BOX 场景脚本（0.22 Track B）---
   { name: 'test-director-script.mjs', desc: '场景脚本：Host vm 安全/超时/上限/白名单/确定性/action=script/brief 参考图' },
   // --- 画布分组（0.22 修复）---

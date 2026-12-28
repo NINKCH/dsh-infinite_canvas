@@ -6,6 +6,51 @@ GitHub Releases carry the same notes in English; maintainer-facing runbooks live
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-28
+
+### Added
+- **High-detail actor editor.** The bundled three.js viewer uses the
+  built-in `DSH Cast 01` model for 18 facial controls,
+  draggable landmarks, 12 body presets with 15 measurements, complexion,
+  procedural hair and individual locks, tailoring, footwear and jewelry.
+  Edited GLBs preserve the rig, facial targets and embedded PBR textures.
+- **Local studio handoff.** Open a trusted Humanoit preview on demand and
+  import a self-contained Game-ready GLB into browser storage. The host serves
+  only files listed in the built-in manifest. User imports stay in the browser.
+- **Self-contained local install.** The plugin loads `high:dsh-cast-01` from
+  its own
+  `builtin-actors/` directory. Local npm archives include the model and its
+  manifest. Packaging checks file size and SHA-256. The model is marked for
+  personal research only and the publish hook rejects redistribution.
+
+### Changed
+- **Actor library.** Six templates now have distinct looks, bilingual bios and
+  wardrobe variants. New and legacy actors prefer the built-in base. An
+  explicit `low` base keeps ActorKit. A high-detail look can be added to the
+  canvas as a portrait reference with its links and prompt in one undo step.
+
+### Fixed
+- **Existing actors and canvas cards now switch to the installed
+  high-precision base by default.** Earlier the high-precision viewer only
+  ran when an actor spec already contained `base:"high:<id>"`, so actors
+  saved before this feature, legacy/official templates and canvas actor
+  cards kept rendering the lightweight ActorKit body after restart. Legacy,
+  missing-base and `base:"vitruvian"` specs now resolve to the first local
+  high-precision actor for thumbnails, the 16:9 import card, the actor
+  editor and reference-frame/PBR-GLB export; `base:"low"` is the explicit
+  `轻量 ActorKit` opt-out. A missing-pack notice names the expected local
+  pack directory when no high-precision pack is detected.
+- **High-precision pack manifest accepts UTF-8 BOM.** Windows PowerShell
+  writers can prepend a BOM to `manifest.json`; the local pack reader now
+  strips it before JSON parsing instead of silently skipping the pack.
+
+### Internal
+- **High-precision viewer bundle + tests.** `scripts/actor-high-source.js` is
+  bundled into `assets/actors/actor-high.js` (three.js r181 + GLTFLoader +
+  RoomEnvironment, MIT notices in `NOTICE`); `scripts/test-actor-high.mjs`
+  covers style/morph post-processing, spec preservation and Host/Client
+  wiring, and is registered in the regression suite.
+
 ## [0.21.8] — 2026-12-25
 
 ### Added

@@ -183,8 +183,10 @@ function glbParts(buf) {
   ok(client.includes('opacityTextures'), 'client 应把 hair opacity 贴图传给 ActorKit');
   ok(client.includes("'data-role': 'actor-export-glb'"), '演员编辑器缺全彩 PBR GLB 导出按钮');
   ok(client.includes("'data-role': 'actor-editor-style'"), '演员编辑器缺三风格切换控件');
-  ok(/actorShot\(baseSpec,\s*0\.35,\s*1024,\s*576,\s*style\)/.test(client), '导入卡主图应按所选风格重新渲染');
-  ok(/useEffect\(\(\)\s*=>\s*\{[\s\S]{0,1200}\},\s*\[style\]\)/.test(client) || /\[style\]\)/.test(client), '导入卡风格切换应触发三视图/表情重渲染');
+  const dialog = client.slice(client.indexOf('function ActorImportDialog('), client.indexOf('function SubjectsTab('));
+  ok(/actorShot\(baseSpec,\s*0\.35,\s*1024,\s*576,\s*style\)/.test(dialog), '导入卡主图应按所选风格重新渲染');
+  ok(/useEffect\([\s\S]*setShots\([\s\S]*\},\s*\[style,\s*lookId,\s*subject\]\)/.test(dialog),
+    '导入卡切换风格、造型或演员均应触发三视图和表情重渲染');
 }
 
 if (errs.length) {
